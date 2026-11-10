@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+
+- Keep cinema business data in typed `src/types` contracts and route every read or mutation through Fetch-based services in `src/services`, with TanStack Query hooks owning UI server state; the project runs on TanStack Start rather than React Router.
