@@ -1,0 +1,77 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { bookingService } from "@/services/booking.service";
+import { comboService } from "@/services/combo.service";
+import { dashboardService } from "@/services/dashboard.service";
+import { movieService } from "@/services/movie.service";
+import { reportService } from "@/services/report.service";
+import { roomService } from "@/services/room.service";
+import { showtimeService } from "@/services/showtime.service";
+import { userService } from "@/services/user.service";
+import { normalizePage } from "@/services/api.client";
+import type { AggregationParams, FilterParams, ReportFilterParams } from "@/types/common.types";
+import type { Booking } from "@/types/booking.types";
+import type { ReportRow } from "@/types/common.types";
+import type { BaseCrudService } from "@/services/base-crud.service";
+
+export const cinemaQueryKeys = {
+  all: ["cinema"] as const,
+  dashboard: () => [...cinemaQueryKeys.all, "dashboard"] as const,
+  metrics: () => [...cinemaQueryKeys.dashboard(), "metrics"] as const,
+  recentBookings: () => [...cinemaQueryKeys.dashboard(), "recent-bookings"] as const,
+  entities: (resource: string) => [...cinemaQueryKeys.all, resource] as const,
+  entityList: (resource: string, params: FilterParams) => [...cinemaQueryKeys.entities(resource), params] as const,
+};
+
+export function useDashboardMetrics() {
+  return useQuery({ queryKey: cinemaQueryKeys.metrics(), queryFn: dashboardService.getMetrics });
+}
+
+export function useRecentBookings() {
+  return useQuery({
+    queryKey: cinemaQueryKeys.recentBookings(),
+    queryFn: async () => normalizePage<Booking>(await dashboardService.getRecentBookings(), 1, 6),
+  });
+}
+
+export function useEntityList<TEntity extends { id: string }>(
+  resource: string,
+  service: Pick<BaseCrudService<TEntity, unknown, unknown>, "getAll">,
+  params: FilterParams,
+) {
+  return useQuery({
+    queryKey: cinemaQueryKeys.entityList(resource, params),
+    queryFn: () => service.getAll(params),
+  });
+}
+
+export function useEntityMutations<TEntity extends { id: string }, TCreate, TUpdate>(
+  resource: string,
+  service: Pick<BaseCrudService<TEntity, TCreate, TUpdate>, "create" | "update" | "delete">,
+) {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: cinemaQueryKeys.entities(resource) });
+  const onError = (error: Error) => toast.error(error.message);
+  const onSuccess = (message: string) => {
+    toast.success(message);
+    void invalidate();
+  };
+
+  const create = useMutation({ mutationFn: (payload: TCreate) => service.create(payload), onSuccess: () => onSuccess(`${resourceLabel(resource)} created successfully`), onError });
+  const update = useMutation({ mutationFn: ({ id, payload }: { id: string; payload: TUpdate }) => service.update(id, payload), onSuccess: () => onSuccess(`${resourceLabel(resource)} updated successfully`), onError });
+  const remove = useMutation({ mutationFn: (id: string) => service.delete(id), onSuccess: () => onSuccess(`${resourceLabel(resource)} deleted successfully`), onError });
+
+  return { create, update, remove };
+}
+
+function resourceLabel(resource: string): string {
+  return resource.charAt(0).toUpperCase() + resource.slice(1, -1);
+}
+
+export function useReportQueries() {
+  const complexFilter = useMutation({ mutationFn: (filters: ReportFilterParams) => reportService.executeComplexFilterProcedure(filters) });
+  const aggregation = useMutation({ mutationFn: (params: AggregationParams) => reportService.executeAggregationProcedure(params) });
+  const functionCall = useMutation({ mutationFn: (params: Record<string, unknown>) => reportService.callStoredFunction(params) });
+  return { complexFilter, aggregation, functionCall };
+}
