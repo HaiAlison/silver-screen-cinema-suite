@@ -19,7 +19,7 @@ import type { BaseCrudService } from "@/services/base-crud.service";
 import type { FilterParams } from "@/types/common.types";
 
 type FormValues = Record<string, string>;
-type Entity = { id: string } & Record<string, unknown>;
+type Entity = { id: string };
 
 export interface EntityField<T extends Entity> {
   key: keyof T & string;
