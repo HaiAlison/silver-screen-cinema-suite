@@ -7,12 +7,34 @@ import { Plus, Search, X } from "lucide-react";
 import { AsyncDataView } from "@/components/common/async-data-view";
 import { CrudDataTable, type DataColumn } from "@/components/common/crud-data-table";
 import { CinemaShell } from "@/components/layout/cinema-shell";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useEntityList, useEntityMutations } from "@/hooks/cinema-queries";
 import type { BaseCrudService } from "@/services/base-crud.service";
@@ -45,7 +67,11 @@ export interface EntityPageConfig<T extends Entity, TCreate, TUpdate> {
   statusFilter?: boolean;
 }
 
-export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({ config }: { config: EntityPageConfig<T, TCreate, TUpdate> }) {
+export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
+  config,
+}: {
+  config: EntityPageConfig<T, TCreate, TUpdate>;
+}) {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -65,19 +91,32 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({ confi
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const queryParams = useMemo<FilterParams>(() => ({
-    page,
-    pageSize,
-    ...(search ? { search } : {}),
-    ...(status !== "all" ? { status } : {}),
-    ...(sortBy ? { sortBy, sortOrder } : {}),
-  }), [page, pageSize, search, sortBy, sortOrder, status]);
+  const queryParams = useMemo<FilterParams>(
+    () => ({
+      offset: page,
+      limit: pageSize,
+      ...(search ? { search } : {}),
+      ...(status !== "all" ? { status } : {}),
+      ...(sortBy ? { sortBy, sortOrder } : {}),
+    }),
+    [page, pageSize, search, sortBy, sortOrder, status],
+  );
   const query = useEntityList(config.resource, config.service, queryParams);
   const mutations = useEntityMutations(config.resource, config.service);
-  const schema = useMemo(() => z.object(Object.fromEntries(config.fields.map((field) => [
-    field.key,
-    field.required ? z.string().trim().min(1, `${field.label} is required`) : z.string().optional().or(z.literal("")),
-  ])) as z.ZodRawShape), [config.fields]);
+  const schema = useMemo(
+    () =>
+      z.object(
+        Object.fromEntries(
+          config.fields.map((field) => [
+            field.key,
+            field.required
+              ? z.string().trim().min(1, `${field.label} is required`)
+              : z.string().optional().or(z.literal("")),
+          ]),
+        ) as z.ZodRawShape,
+      ),
+    [config.fields],
+  );
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: {} });
 
   const openCreate = () => {
@@ -88,17 +127,31 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({ confi
 
   const openEdit = (record: T) => {
     setEditing(record);
-    form.reset(Object.fromEntries(config.fields.map((field) => {
-      const value = record[field.key];
-      return [field.key, value === undefined || value === null ? "" : typeof value === "string" ? value : String(value)];
-    })));
+    form.reset(
+      Object.fromEntries(
+        config.fields.map((field) => {
+          const value = record[field.key];
+          return [
+            field.key,
+            value === undefined || value === null
+              ? ""
+              : typeof value === "string"
+                ? value
+                : String(value),
+          ];
+        }),
+      ),
+    );
     setDialogOpen(true);
   };
 
   const save = form.handleSubmit((values) => {
     const payload = config.parsePayload(values);
     if (editing) {
-      mutations.update.mutate({ id: editing.id, payload: payload as TUpdate }, { onSuccess: () => setDialogOpen(false) });
+      mutations.update.mutate(
+        { id: editing.id, payload: payload as TUpdate },
+        { onSuccess: () => setDialogOpen(false) },
+      );
     } else {
       mutations.create.mutate(payload, { onSuccess: () => setDialogOpen(false) });
     }
@@ -114,56 +167,237 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({ confi
           <p className="text-sm text-muted-foreground">{config.description}</p>
           <p className="mt-2 text-xs text-muted-foreground">{config.iconLabel}</p>
         </div>
-        <Button onClick={openCreate}><Plus className="mr-2 size-4" /> Add {config.title.slice(0, -1)}</Button>
+        <Button onClick={openCreate}>
+          <Plus className="mr-2 size-4" /> Add {config.title.slice(0, -1)}
+        </Button>
       </div>
 
       <div className="mb-4 flex flex-col gap-3 border-y border-border py-4 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="pl-9 pr-9" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder={`Search ${config.title.toLowerCase()}…`} aria-label={`Search ${config.title.toLowerCase()}`} />
-          {searchInput && <Button variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setSearchInput("")} aria-label="Clear search"><X className="size-4" /></Button>}
+          <Input
+            className="pl-9 pr-9"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder={`Search ${config.title.toLowerCase()}…`}
+            aria-label={`Search ${config.title.toLowerCase()}`}
+          />
+          {searchInput && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+              onClick={() => setSearchInput("")}
+              aria-label="Clear search"
+            >
+              <X className="size-4" />
+            </Button>
+          )}
         </div>
-        {config.statusFilter && <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
-          <SelectTrigger className="w-full sm:w-44" aria-label="Filter by status"><SelectValue placeholder="All statuses" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="NOW_SHOWING">Now showing</SelectItem><SelectItem value="COMING_SOON">Coming soon</SelectItem><SelectItem value="ENDED">Ended</SelectItem></SelectContent>
-        </Select>}
-        <p className="ml-auto text-xs tabular-nums text-muted-foreground">{query.data ? `${query.data.total} records` : ""}</p>
+        {config.statusFilter && (
+          <Select
+            value={status}
+            onValueChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-44" aria-label="Filter by status">
+              <SelectValue placeholder="All statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="NOW_SHOWING">Now showing</SelectItem>
+              <SelectItem value="COMING_SOON">Coming soon</SelectItem>
+              <SelectItem value="ENDED">Ended</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+        <p className="ml-auto text-xs tabular-nums text-muted-foreground">
+          {query.data ? `${query.data.total} records` : ""}
+        </p>
       </div>
 
-      <AsyncDataView data={query.data?.data} isLoading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} emptyTitle={config.emptyTitle} emptyDescription={config.emptyDescription}>
-        {(data) => <div className="border-b border-border"><CrudDataTable data={data} columns={columns} sortBy={sortBy} sortOrder={sortOrder} onSort={(key) => { setSortOrder(sortBy === key && sortOrder === "asc" ? "desc" : "asc"); setSortBy(key); setPage(1); }} onEdit={openEdit} onDelete={setDeleting} /></div>}
+      <AsyncDataView
+        data={query.data?.data}
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        emptyTitle={config.emptyTitle}
+        emptyDescription={config.emptyDescription}
+      >
+        {(data) => (
+          <div className="border-b border-border">
+            <CrudDataTable
+              data={data}
+              columns={columns}
+              sortBy={sortBy}
+              sortOrder={sortOrder}
+              onSort={(key) => {
+                setSortOrder(sortBy === key && sortOrder === "asc" ? "desc" : "asc");
+                setSortBy(key);
+                setPage(1);
+              }}
+              onEdit={openEdit}
+              onDelete={setDeleting}
+            />
+          </div>
+        )}
       </AsyncDataView>
 
-      {query.data && query.data.total > 0 && <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs text-muted-foreground">Page {page} of {totalPages}</p>
-        <div className="flex items-center gap-2">
-          <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}><SelectTrigger className="h-9 w-28" aria-label="Rows per page"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="10">10 rows</SelectItem><SelectItem value="20">20 rows</SelectItem><SelectItem value="50">50 rows</SelectItem></SelectContent></Select>
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button>
-          <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)}>Next</Button>
+      {query.data && query.data.total > 0 && (
+        <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-muted-foreground">
+            Page {page} of {totalPages}
+          </p>
+          <div className="flex items-center gap-2">
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-9 w-28" aria-label="Rows per page">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10 rows</SelectItem>
+                <SelectItem value="20">20 rows</SelectItem>
+                <SelectItem value="50">50 rows</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              Next
+            </Button>
+          </div>
         </div>
-      </div>}
+      )}
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) form.reset(); }}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) form.reset();
+        }}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader><DialogTitle>{editing ? `Edit ${config.title.slice(0, -1).toLowerCase()}` : `Add ${config.title.slice(0, -1).toLowerCase()}`}</DialogTitle><DialogDescription>Enter the record details below.</DialogDescription></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>
+              {editing
+                ? `Edit ${config.title.slice(0, -1).toLowerCase()}`
+                : `Add ${config.title.slice(0, -1).toLowerCase()}`}
+            </DialogTitle>
+            <DialogDescription>Enter the record details below.</DialogDescription>
+          </DialogHeader>
           <form onSubmit={save} className="space-y-4">
             {config.fields.map((field) => {
               const error = form.formState.errors[field.key];
-              return <div key={field.key} className="space-y-2">
-                <Label htmlFor={`${config.resource}-${field.key}`}>{field.label}{field.required && <span className="ml-1 text-primary">*</span>}</Label>
-                {field.kind === "textarea" ? <Textarea id={`${config.resource}-${field.key}`} rows={3} placeholder={field.placeholder} {...form.register(field.key)} />
-                  : field.kind === "select" ? <Select value={form.watch(field.key) ?? ""} onValueChange={(value) => form.setValue(field.key, value, { shouldValidate: true })}><SelectTrigger id={`${config.resource}-${field.key}`}><SelectValue placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}`} /></SelectTrigger><SelectContent>{field.options?.map((option) => <SelectItem key={option} value={option}>{option.replaceAll("_", " ")}</SelectItem>)}</SelectContent></Select>
-                    : <Input id={`${config.resource}-${field.key}`} type={field.kind ?? "text"} step={field.kind === "number" ? "any" : undefined} placeholder={field.placeholder} {...form.register(field.key)} />}
-                {error && <p className="text-xs text-destructive">{String(error.message)}</p>}
-              </div>;
+              return (
+                <div key={field.key} className="space-y-2">
+                  <Label htmlFor={`${config.resource}-${field.key}`}>
+                    {field.label}
+                    {field.required && <span className="ml-1 text-primary">*</span>}
+                  </Label>
+                  {field.kind === "textarea" ? (
+                    <Textarea
+                      id={`${config.resource}-${field.key}`}
+                      rows={3}
+                      placeholder={field.placeholder}
+                      {...form.register(field.key)}
+                    />
+                  ) : field.kind === "select" ? (
+                    <Select
+                      value={form.watch(field.key) ?? ""}
+                      onValueChange={(value) =>
+                        form.setValue(field.key, value, { shouldValidate: true })
+                      }
+                    >
+                      <SelectTrigger id={`${config.resource}-${field.key}`}>
+                        <SelectValue
+                          placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}`}
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {field.options?.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option.replaceAll("_", " ")}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id={`${config.resource}-${field.key}`}
+                      type={field.kind ?? "text"}
+                      step={field.kind === "number" ? "any" : undefined}
+                      placeholder={field.placeholder}
+                      {...form.register(field.key)}
+                    />
+                  )}
+                  {error && <p className="text-xs text-destructive">{String(error.message)}</p>}
+                </div>
+              );
             })}
-            <DialogFooter className="pt-2"><Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={mutations.create.isPending || mutations.update.isPending}>{mutations.create.isPending || mutations.update.isPending ? "Saving…" : editing ? "Save changes" : "Create record"}</Button></DialogFooter>
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={mutations.create.isPending || mutations.update.isPending}
+              >
+                {mutations.create.isPending || mutations.update.isPending
+                  ? "Saving…"
+                  : editing
+                    ? "Save changes"
+                    : "Create record"}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this record?</AlertDialogTitle><AlertDialogDescription>This action cannot be undone. The record will be removed from the cinema service.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction disabled={mutations.remove.isPending} onClick={(event) => { event.preventDefault(); if (deleting) mutations.remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) }); }}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+      <AlertDialog
+        open={Boolean(deleting)}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this record?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. The record will be removed from the cinema service.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={mutations.remove.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                if (deleting)
+                  mutations.remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
       </AlertDialog>
     </CinemaShell>
   );

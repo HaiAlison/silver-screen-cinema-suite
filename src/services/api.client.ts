@@ -1,7 +1,6 @@
-import type { ApiErrorBody } from "@/types/common.types";
+import axios, { type AxiosError, type AxiosInstance, type AxiosResponse } from "axios";
+import type { ApiErrorBody, PaginatedResponse } from "@/types/common.types";
 
-const DEFAULT_API_BASE_URL = "http://localhost:3000/api";
-const REQUEST_TIMEOUT_MS = 15_000;
 
 export class ApiError extends Error implements ApiErrorBody {
   readonly status: number;
@@ -12,99 +11,223 @@ export class ApiError extends Error implements ApiErrorBody {
     super(error.message);
     this.name = "ApiError";
     this.status = error.status;
-    this.code = error.code;
+    // this.code = error.code;
     this.details = error.details;
   }
 }
 
-function getBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/$/, "");
-}
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
-function toQueryString(params?: object): string {
-  if (!params) return "";
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
-  }
-  const value = query.toString();
-  return value ? `?${value}` : "";
-}
+export const axiosInstance: AxiosInstance = axios.create({
+  baseURL: BASE_URL.replace(/\/+$/, ""),
+  timeout: 15_000,
+  headers: {
+    "Content-Type": "application/json",
+  },
+  withCredentials: true,
+});
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${getBaseUrl()}${path}`, {
-      ...init,
-      signal: init.signal ?? controller.signal,
-      headers: { "Content-Type": "application/json", ...init.headers },
-    });
-    const contentType = response.headers.get("content-type") ?? "";
-    const body: unknown = response.status === 204
-      ? undefined
-      : contentType.includes("application/json")
-        ? await response.json()
-        : await response.text();
+// Response Interceptor: Transforms responses and errors to match ApiError contract
+axiosInstance.interceptors.response.use(
+  (response: AxiosResponse) => {
+    if (response.status === 204 && response.data === "") {
+      response.data = undefined;
+    }
+    return response;
+  },
+  (error: unknown) => {
+    if (axios.isAxiosError(error)) {
+      if (error.code === "ECONNABORTED" || error.message?.includes("timeout")) {
+        return Promise.reject(
+          new ApiError({
+            message: "The request timed out. Please try again.",
+            status: 408,
+          }),
+        );
+      }
 
-    if (!response.ok) {
-      const message =
-        typeof body === "object" && body !== null && "message" in body && typeof body.message === "string"
-          ? body.message
-          : typeof body === "string" && body.length > 0
-            ? body
-            : `Request failed (${response.status})`;
-      const code = typeof body === "object" && body !== null && "code" in body && typeof body.code === "string" ? body.code : undefined;
-      throw new ApiError({ message, status: response.status, code, details: body });
+      if (error.response) {
+        const status = error.response.status;
+        const data = error.response.data as
+          { message?: string | string[]; code?: string } | undefined;
+        let message = `Request failed (${status})`;
+        if (data?.message) {
+          message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
+        } else if (error.message) {
+          message = error.message;
+        }
+        return Promise.reject(
+          new ApiError({
+            message,
+            status,
+            // code: data?.code,
+            details: error.response.data,
+          }),
+        );
+      }
+
+      return Promise.reject(
+        new ApiError({
+          message: error.message || "Network Error",
+          status: 0,
+        }),
+      );
     }
 
-    return body as T;
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new ApiError({ message: "The request timed out. Please try again.", status: 408 });
+    if (error instanceof ApiError) {
+      return Promise.reject(error);
     }
-    throw new ApiError({
-      message: error instanceof Error ? error.message : "Unable to connect to the cinema service.",
-      status: 0,
-    });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
+
+    return Promise.reject(
+      new ApiError({
+        message:
+          error instanceof Error ? error.message : "Unable to connect to the cinema service.",
+        status: 0,
+      }),
+    );
+  },
+);
 
 export const apiClient = {
-  get: <T>(path: string, params?: object, signal?: AbortSignal) =>
-    request<T>(`${path}${toQueryString(params)}`, { method: "GET", signal }),
-  post: <T>(path: string, payload?: unknown) =>
-    request<T>(path, { method: "POST", body: JSON.stringify(payload ?? {}) }),
-  put: <T>(path: string, payload: unknown) =>
-    request<T>(path, { method: "PUT", body: JSON.stringify(payload) }),
-  patch: <T>(path: string, payload: unknown) =>
-    request<T>(path, { method: "PATCH", body: JSON.stringify(payload) }),
-  delete: (path: string) => request<void>(path, { method: "DELETE" }),
+  get: <T>(path: string, params?: Record<string, unknown>): Promise<T> =>
+    axiosInstance.get<T>(path, { params }).then((res) => res.data),
+  post: <T>(path: string, payload?: unknown): Promise<T> =>
+    axiosInstance.post<T>(path, payload, undefined).then((res) => res.data),
+  put: <T>(path: string, payload: unknown): Promise<T> =>
+    axiosInstance.put<T>(path, payload, undefined).then((res) => res.data),
+  patch: <T>(path: string, payload: unknown): Promise<T> =>
+    axiosInstance.patch<T>(path, payload, undefined).then((res) => res.data),
+  delete: (path: string): Promise<void> =>
+    axiosInstance.delete(path, undefined).then((res) => res.data),
 };
 
-export function normalizePage<T>(response: PaginatedResponseLike<T>, page = 1, pageSize = 20) {
+export function normalizePage<T>(
+  response: PaginatedResponseLike<T>,
+  page = 1,
+  pageSize = 20,
+): PaginatedResponse<T> {
   if (Array.isArray(response)) {
-    return { data: response, page, pageSize, total: response.length, totalPages: Math.ceil(response.length / pageSize) };
-  }
-  if (response && typeof response === "object" && "data" in response && Array.isArray(response.data)) {
     return {
-      data: response.data,
-      page: response.page ?? page,
-      pageSize: response.pageSize ?? pageSize,
-      total: response.total ?? response.data.length,
-      totalPages: response.totalPages ?? Math.ceil((response.total ?? response.data.length) / pageSize),
+      data: response,
+      page,
+      pageSize,
+      total: response.length,
+      totalPages: pageSize > 0 ? Math.ceil(response.length / pageSize) : 0,
     };
   }
+
+  if (response && typeof response === "object") {
+    const raw = response as Record<string, unknown>;
+    const nestedData =
+      raw["data"] && typeof raw["data"] === "object" && !Array.isArray(raw["data"])
+        ? (raw["data"] as Record<string, unknown>)
+        : null;
+
+    const source = nestedData ?? raw;
+
+    const items: T[] = Array.isArray(source["results"])
+      ? (source["results"] as T[])
+      : Array.isArray(source["data"])
+        ? (source["data"] as T[])
+        : Array.isArray(raw["data"])
+          ? (raw["data"] as T[])
+          : [];
+
+    const resolvedTotal: number =
+      typeof source["totalItems"] === "number"
+        ? source["totalItems"]
+        : typeof source["total"] === "number"
+          ? source["total"]
+          : typeof raw["totalItems"] === "number"
+            ? (raw["totalItems"] as number)
+            : typeof raw["total"] === "number"
+              ? (raw["total"] as number)
+              : items.length;
+
+    const resolvedPageSize: number =
+      typeof source["limit"] === "number"
+        ? source["limit"]
+        : typeof source["pageSize"] === "number"
+          ? source["pageSize"]
+          : typeof raw["limit"] === "number"
+            ? (raw["limit"] as number)
+            : typeof raw["pageSize"] === "number"
+              ? (raw["pageSize"] as number)
+              : pageSize;
+
+    const resolvedPage: number =
+      typeof source["offset"] === "number"
+        ? source["offset"]
+        : typeof source["page"] === "number"
+          ? source["page"]
+          : typeof raw["offset"] === "number"
+            ? (raw["offset"] as number)
+            : typeof raw["page"] === "number"
+              ? (raw["page"] as number)
+              : page;
+
+    const resolvedTotalPages: number =
+      typeof source["totalPages"] === "number"
+        ? source["totalPages"]
+        : typeof raw["totalPages"] === "number"
+          ? (raw["totalPages"] as number)
+          : resolvedPageSize > 0
+            ? Math.ceil(resolvedTotal / resolvedPageSize)
+            : 0;
+
+    return {
+      data: items,
+      page: resolvedPage,
+      pageSize: resolvedPageSize,
+      total: resolvedTotal,
+      totalPages: resolvedTotalPages,
+    };
+  }
+
   return { data: [], page, pageSize, total: 0, totalPages: 0 };
 }
 
-type PaginatedResponseLike<T> = T[] | {
-  data: T[];
-  page?: number;
-  pageSize?: number;
-  total?: number;
-  totalPages?: number;
-};
+export type PaginatedResponseLike<T> =
+  | T[]
+  | {
+    results: T[];
+    offset?: number;
+    limit?: number;
+    totalItems?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    total?: number;
+  }
+  | {
+    data: T[];
+    page?: number;
+    pageSize?: number;
+    total?: number;
+    totalPages?: number;
+    offset?: number;
+    limit?: number;
+    totalItems?: number;
+  }
+  | {
+    data: {
+      results?: T[];
+      data?: T[];
+      offset?: number;
+      limit?: number;
+      totalItems?: number;
+      totalPages?: number;
+      page?: number;
+      pageSize?: number;
+      total?: number;
+    };
+    offset?: number;
+    limit?: number;
+    totalItems?: number;
+    totalPages?: number;
+    page?: number;
+    pageSize?: number;
+    total?: number;
+  }
+  | Record<string, unknown>
+  | unknown;

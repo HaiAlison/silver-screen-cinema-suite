@@ -3,16 +3,23 @@ export type Format = { id: string; name: string };
 
 export interface Movie {
   id: string;
-  title: string;
-  duration: number;
-  releaseDate: string;
-  endDate: string;
-  ageRestriction: string;
-  description: string;
-  posterUrl: string;
-  trailerUrl: string;
-  status: MovieStatus;
-  formats: Format[];
+  name: string;
+  description?: string;
+  type: string;
+  rated: string;
+  is_active: boolean;
+  languages: string[];
+  duration_minutes: number;
+  release_date: Date;
+  countries: string[];
+  genres?: string[];
+  directors: string[];
+  actors: string[];
+  trailer_url?: string;
+  poster_url?: string;
+  display_order?: number;
+  format_ids: string[];
+
 }
 
 export type CreateMovieDTO = Omit<Movie, "id">;

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as CombosRouteImport } from './routes/combos'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as MoviesRouteImport } from './routes/movies'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RoomsRouteImport } from './routes/rooms'
@@ -31,6 +32,11 @@ const BookingsRoute = BookingsRouteImport.update({
 const CombosRoute = CombosRouteImport.update({
   id: '/combos',
   path: '/combos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MoviesRoute = MoviesRouteImport.update({
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/bookings': typeof BookingsRoute
   '/combos': typeof CombosRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/reports': typeof ReportsRoute
   '/rooms': typeof RoomsRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/bookings': typeof BookingsRoute
   '/combos': typeof CombosRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/reports': typeof ReportsRoute
   '/rooms': typeof RoomsRoute
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/bookings': typeof BookingsRoute
   '/combos': typeof CombosRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/reports': typeof ReportsRoute
   '/rooms': typeof RoomsRoute
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bookings'
     | '/combos'
+    | '/login'
     | '/movies'
     | '/reports'
     | '/rooms'
@@ -106,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bookings'
     | '/combos'
+    | '/login'
     | '/movies'
     | '/reports'
     | '/rooms'
@@ -116,6 +127,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bookings'
     | '/combos'
+    | '/login'
     | '/movies'
     | '/reports'
     | '/rooms'
@@ -127,6 +139,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BookingsRoute: typeof BookingsRoute
   CombosRoute: typeof CombosRoute
+  LoginRoute: typeof LoginRoute
   MoviesRoute: typeof MoviesRoute
   ReportsRoute: typeof ReportsRoute
   RoomsRoute: typeof RoomsRoute
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/combos'
       fullPath: '/combos'
       preLoaderRoute: typeof CombosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/movies': {
@@ -199,6 +219,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BookingsRoute: BookingsRoute,
   CombosRoute: CombosRoute,
+  LoginRoute: LoginRoute,
   MoviesRoute: MoviesRoute,
   ReportsRoute: ReportsRoute,
   RoomsRoute: RoomsRoute,

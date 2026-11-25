@@ -14,7 +14,15 @@ interface AsyncDataViewProps<T> {
   children: (data: T[]) => ReactNode;
 }
 
-export function AsyncDataView<T>({ data, isLoading, error, onRetry, emptyTitle, emptyDescription, children }: AsyncDataViewProps<T>) {
+export function AsyncDataView<T>({
+  data,
+  isLoading,
+  error,
+  onRetry,
+  emptyTitle,
+  emptyDescription,
+  children,
+}: AsyncDataViewProps<T>) {
   if (isLoading) {
     return (
       <div className="space-y-3" aria-label="Loading records" aria-busy="true">
@@ -27,7 +35,10 @@ export function AsyncDataView<T>({ data, isLoading, error, onRetry, emptyTitle, 
 
   if (error) {
     return (
-      <div role="alert" className="flex flex-col items-center gap-3 border border-destructive/30 bg-destructive/5 px-5 py-10 text-center">
+      <div
+        role="alert"
+        className="flex flex-col items-center gap-3 border border-destructive/30 bg-destructive/5 px-5 py-10 text-center"
+      >
         <AlertCircle className="size-6 text-destructive" aria-hidden="true" />
         <div>
           <p className="font-medium">We couldn’t load this information</p>
@@ -53,7 +64,13 @@ export function AsyncDataView<T>({ data, isLoading, error, onRetry, emptyTitle, 
   return <>{children(data)}</>;
 }
 
-export function MetricValue({ value, isLoading, error, onRetry, emptyLabel = "—" }: {
+export function MetricValue({
+  value,
+  isLoading,
+  error,
+  onRetry,
+  emptyLabel = "—",
+}: {
   value: string | number | undefined;
   isLoading: boolean;
   error: Error | null;

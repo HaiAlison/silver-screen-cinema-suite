@@ -1,14 +1,21 @@
 import { apiClient, normalizePage } from "@/services/api.client";
 import type { FilterParams, PaginatedResponse } from "@/types/common.types";
 
-export class BaseCrudService<TEntity extends { id: string }, TCreate, TUpdate, TFilter extends FilterParams = FilterParams> {
+export class BaseCrudService<
+  TEntity extends { id: string },
+  TCreate,
+  TUpdate,
+  TFilter extends FilterParams = FilterParams,
+> {
   constructor(private readonly resourcePath: string) {}
 
   async getAll(params?: TFilter): Promise<PaginatedResponse<TEntity>> {
-    const page = params?.page ?? 1;
-    const pageSize = params?.pageSize ?? 20;
-    const response = await apiClient.get<unknown>(`/${this.resourcePath}`, params);
-    return normalizePage<TEntity>(response as TEntity[] | PaginatedResponse<TEntity>, page, pageSize);
+    const response = await apiClient.get<unknown>(`/${this.resourcePath}`, { params });
+    return normalizePage<TEntity>(
+      response as TEntity[] | PaginatedResponse<TEntity>,
+      params?.offset ?? 1,
+      params?.limit ?? 20,
+    );
   }
 
   getById(id: string): Promise<TEntity> {

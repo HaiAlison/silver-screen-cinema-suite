@@ -3,6 +3,7 @@
 Build a production-ready Cinema Management & Booking System web application using React, TypeScript, Tailwind CSS, shadcn/ui, Lucide React, and React Router.
 
 ### ⚠️ CRITICAL CONSTRAINTS
+
 - **NO MOCK DATA**: Do NOT hardcode arrays of dummy data inside components or pages.
 - **UI + SERVICES FIRST**: All data fetching, mutations, and actions MUST go through a dedicated TypeScript service layer (`src/services/*`) communicating via an Axios/Fetch API client.
 - **EMPTY & LOADING STATES**: Every table, list, card grid, and dashboard metric must display proper UI skeletons during loading, graceful error alerts with retry buttons on failure, and clean empty states when arrays return `[]`.
@@ -11,6 +12,7 @@ Build a production-ready Cinema Management & Booking System web application usin
 ---
 
 ### 🛠️ TECH STACK & ARCHITECTURE
+
 - **Framework**: Vite + React 18+ (TypeScript)
 - **Styling**: Tailwind CSS + shadcn/ui components (Radix primitives) + Lucide React icons
 - **Theme**: Dark/Modern Cinema aesthetic (Charcoal/Zinc slate with CGV red `#E71A0F` / crimson accent)
@@ -22,6 +24,7 @@ Build a production-ready Cinema Management & Booking System web application usin
 ---
 
 ### 📁 PROJECT STRUCTURE TO GENERATE
+
 ```text
 src/
 ├── types/                 # Pure TypeScript definitions
@@ -64,7 +67,9 @@ src/
 ---
 
 ### 🗄️ DOMAIN ENTITIES & INTERFACES (`src/types/`)
+
 Define explicit interfaces for:
+
 1. **Movie**: `id, title, duration, releaseDate, endDate, ageRestriction, description, posterUrl, trailerUrl, status, formats: Format[]`
 2. **Cinema & Room**: Cinema (`id, name, address, city`), Room (`id, cinemaId, name, totalSeats, roomType: '2D'|'3D'|'IMAX'`)
 3. **Showtime**: `id, movieId, roomId, startTime, endTime, price, formatId`
@@ -76,11 +81,14 @@ Define explicit interfaces for:
 ---
 
 ### 🌐 SERVICE LAYER SPECIFICATIONS (`src/services/`)
+
 In `src/services/api.client.ts`:
+
 - Set up `axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api', headers: { 'Content-Type': 'application/json' } })`.
 - Add response interceptors that normalize API responses and surface backend error messages to the UI.
 
 In each entity service (e.g., `movie.service.ts`, `booking.service.ts`):
+
 - Implement standard CRUD methods:
   - `getAll(params?: QueryParams): Promise<PaginatedResponse<T>>`
   - `getById(id: string): Promise<T>`
@@ -89,6 +97,7 @@ In each entity service (e.g., `movie.service.ts`, `booking.service.ts`):
   - `delete(id: string): Promise<void>`
 
 In `src/services/report.service.ts` (For Stored Procedures & Database Functions):
+
 - `executeComplexFilterProcedure(filters: { dateFrom?: string, dateTo?: string, cinemaId?: string, minRevenue?: number }): Promise<any[]>`
 - `executeAggregationProcedure(params: { groupBy: string, havingThreshold?: number }): Promise<any[]>`
 - `callStoredFunction(params: Record<string, any>): Promise<{ result: any }>`
@@ -125,6 +134,7 @@ In `src/services/report.service.ts` (For Stored Procedures & Database Functions)
 ---
 
 ### 🎨 UI & UX POLISH
+
 - Render high quality empty states (`<EmptyState icon={Film} title="No movies found" description="Try adjusting your search or add a new movie." />`).
 - Toast notifications on every mutation (e.g., `"Movie created successfully"`, `"Error: Foreign key constraint violation"` from backend).
 - Responsive layout: Collapsible desktop sidebar + mobile drawer navigation.

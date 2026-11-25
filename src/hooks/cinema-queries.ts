@@ -21,7 +21,8 @@ export const cinemaQueryKeys = {
   metrics: () => [...cinemaQueryKeys.dashboard(), "metrics"] as const,
   recentBookings: () => [...cinemaQueryKeys.dashboard(), "recent-bookings"] as const,
   entities: (resource: string) => [...cinemaQueryKeys.all, resource] as const,
-  entityList: (resource: string, params: FilterParams) => [...cinemaQueryKeys.entities(resource), params] as const,
+  entityList: (resource: string, params: FilterParams) =>
+    [...cinemaQueryKeys.entities(resource), params] as const,
 };
 
 export function useDashboardMetrics() {
@@ -51,16 +52,29 @@ export function useEntityMutations<TEntity extends { id: string }, TCreate, TUpd
   service: Pick<BaseCrudService<TEntity, TCreate, TUpdate>, "create" | "update" | "delete">,
 ) {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: cinemaQueryKeys.entities(resource) });
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: cinemaQueryKeys.entities(resource) });
   const onError = (error: Error) => toast.error(error.message);
   const onSuccess = (message: string) => {
     toast.success(message);
     void invalidate();
   };
 
-  const create = useMutation({ mutationFn: (payload: TCreate) => service.create(payload), onSuccess: () => onSuccess(`${resourceLabel(resource)} created successfully`), onError });
-  const update = useMutation({ mutationFn: ({ id, payload }: { id: string; payload: TUpdate }) => service.update(id, payload), onSuccess: () => onSuccess(`${resourceLabel(resource)} updated successfully`), onError });
-  const remove = useMutation({ mutationFn: (id: string) => service.delete(id), onSuccess: () => onSuccess(`${resourceLabel(resource)} deleted successfully`), onError });
+  const create = useMutation({
+    mutationFn: (payload: TCreate) => service.create(payload),
+    onSuccess: () => onSuccess(`${resourceLabel(resource)} created successfully`),
+    onError,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: TUpdate }) => service.update(id, payload),
+    onSuccess: () => onSuccess(`${resourceLabel(resource)} updated successfully`),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => service.delete(id),
+    onSuccess: () => onSuccess(`${resourceLabel(resource)} deleted successfully`),
+    onError,
+  });
 
   return { create, update, remove };
 }
@@ -70,8 +84,15 @@ function resourceLabel(resource: string): string {
 }
 
 export function useReportQueries() {
-  const complexFilter = useMutation({ mutationFn: (filters: ReportFilterParams) => reportService.executeComplexFilterProcedure(filters) });
-  const aggregation = useMutation({ mutationFn: (params: AggregationParams) => reportService.executeAggregationProcedure(params) });
-  const functionCall = useMutation({ mutationFn: (params: Record<string, unknown>) => reportService.callStoredFunction(params) });
+  const complexFilter = useMutation({
+    mutationFn: (filters: ReportFilterParams) =>
+      reportService.executeComplexFilterProcedure(filters),
+  });
+  const aggregation = useMutation({
+    mutationFn: (params: AggregationParams) => reportService.executeAggregationProcedure(params),
+  });
+  const functionCall = useMutation({
+    mutationFn: (params: Record<string, unknown>) => reportService.callStoredFunction(params),
+  });
   return { complexFilter, aggregation, functionCall };
 }

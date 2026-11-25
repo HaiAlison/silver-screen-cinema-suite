@@ -1,6 +1,6 @@
 export interface PaginationParams {
-  page?: number;
-  pageSize?: number;
+  offset?: number;
+  limit?: number;
 }
 
 export interface FilterParams extends PaginationParams {
