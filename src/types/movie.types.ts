@@ -3,7 +3,7 @@ export type Format = { id: string; name: string };
 
 export interface Movie {
   id: string;
-  name: string;
+  title: string;
   description?: string;
   type: string;
   rated: string;

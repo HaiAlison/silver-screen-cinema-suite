@@ -11,13 +11,18 @@ export interface FilterParams extends PaginationParams {
   cinemaId?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Backend (NestJS) query names: time window and sorting. */
+  from?: string;
+  to?: string;
+  sort_by?: string;
+  sort_dir?: "ASC" | "DESC";
 }
 
 export interface PaginatedResponse<T> {
-  data: T[];
-  page: number;
-  pageSize: number;
-  total: number;
+  results: T[];
+  offset: number;
+  limit: number;
+  totalItems: number;
   totalPages: number;
 }
 

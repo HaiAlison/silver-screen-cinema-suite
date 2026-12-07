@@ -108,10 +108,10 @@ export function normalizePage<T>(
 ): PaginatedResponse<T> {
   if (Array.isArray(response)) {
     return {
-      data: response,
-      page,
-      pageSize,
-      total: response.length,
+      results: response,
+      offset: page,
+      limit: pageSize,
+      totalItems: response.length,
       totalPages: pageSize > 0 ? Math.ceil(response.length / pageSize) : 0,
     };
   }
@@ -176,15 +176,15 @@ export function normalizePage<T>(
             : 0;
 
     return {
-      data: items,
-      page: resolvedPage,
-      pageSize: resolvedPageSize,
-      total: resolvedTotal,
+      results: items,
+      offset: resolvedPage,
+      limit: resolvedPageSize,
+      totalItems: resolvedTotal,
       totalPages: resolvedTotalPages,
     };
   }
 
-  return { data: [], page, pageSize, total: 0, totalPages: 0 };
+  return { results: [], offset: page, limit: pageSize, totalItems: 0, totalPages: 0 };
 }
 
 export type PaginatedResponseLike<T> =

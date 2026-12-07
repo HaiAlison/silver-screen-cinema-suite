@@ -115,7 +115,7 @@ export function DashboardPage() {
               Try again
             </Button>
           </div>
-        ) : !bookings.data?.data.length ? (
+        ) : !bookings.data?.results.length ? (
           <div className="flex flex-col items-center border border-dashed border-border px-6 py-10 text-center">
             <TicketCheck className="size-7 text-muted-foreground" />
             <p className="mt-3 font-medium">No bookings yet</p>
@@ -123,7 +123,7 @@ export function DashboardPage() {
           </div>
         ) : (
           <div className="divide-y divide-border border-y border-border">
-            {bookings.data.data.map((booking) => (
+            {bookings.data.results.map((booking) => (
               <RecentBooking key={booking.id} booking={booking} />
             ))}
           </div>
@@ -165,14 +165,16 @@ function RecentBooking({ booking }: { booking: Booking }) {
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 py-4">
       <div className="min-w-32 flex-1">
-        <p className="font-mono text-sm font-semibold">{booking.bookingCode}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(booking.createdAt)}</p>
+        <p className="font-mono text-sm font-semibold">{booking.booking_code}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {booking.customer_name} · {formatDateTime(booking.booking_time ?? booking.created_at)}
+        </p>
       </div>
       <p className="text-sm text-muted-foreground">
-        {booking.details?.length ?? 0} item{booking.details?.length === 1 ? "" : "s"}
+        {booking.seat_count} seat{booking.seat_count === 1 ? "" : "s"}
       </p>
       <p className="w-28 text-right text-sm font-medium tabular-nums">
-        {formatCurrency(booking.finalAmount)}
+        {formatCurrency(Number(booking.final_amount))}
       </p>
       <StatusBadge status={booking.status} />
     </div>
@@ -180,24 +182,25 @@ function RecentBooking({ booking }: { booking: Booking }) {
 }
 
 export function StatusBadge({ status }: { status: BookingStatus }) {
+  const normalized = String(status ?? "").toLowerCase();
   const style =
-    status === "PAID"
+    normalized === "paid" || normalized === "confirmed"
       ? "border-chart-2/30 bg-chart-2/10 text-chart-2"
-      : status === "PENDING"
+      : normalized === "pending"
         ? "border-chart-4/30 bg-chart-4/10 text-chart-4"
         : "border-muted-foreground/25 bg-muted text-muted-foreground";
   return (
     <Badge variant="outline" className={`min-w-24 justify-center rounded-sm font-medium ${style}`}>
-      {status.toLowerCase()}
+      {normalized || "—"}
     </Badge>
   );
 }
 
 export function formatCurrency(value: number): string {
   if (!Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat("vi-VN", {
     style: "currency",
-    currency: "USD",
+    currency: "VND",
     maximumFractionDigits: 0,
   }).format(value);
 }

@@ -44,7 +44,7 @@ export function BookingsPage() {
       ...(dateFrom ? { dateFrom } : {}),
       ...(dateTo ? { dateTo } : {}),
       ...(search ? { search } : {}),
-      sortBy: "createdAt",
+      sortBy: "created_at",
       sortOrder: "desc",
     }),
     [page, status, cinemaId, dateFrom, dateTo, search],
@@ -98,9 +98,10 @@ export function BookingsPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="PAID">Paid</SelectItem>
-            <SelectItem value="PENDING">Pending</SelectItem>
-            <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="confirmed">Confirmed</SelectItem>
+            <SelectItem value="cancelled">Cancelled</SelectItem>
+            <SelectItem value="expired">Expired</SelectItem>
           </SelectContent>
         </Select>
         <Input
@@ -133,14 +134,14 @@ export function BookingsPage() {
       </div>
       <div className="mb-4 flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
-          {query.data ? `${query.data.total} reservations` : ""}
+          {query.data ? `${query.data.totalItems} reservations` : ""}
         </p>
         <Button variant="ghost" size="sm" onClick={resetFilters}>
           <X className="mr-2 size-3.5" /> Clear filters
         </Button>
       </div>
       <AsyncDataView
-        data={query.data?.data}
+        data={query.data?.results}
         isLoading={query.isLoading}
         error={query.error}
         onRetry={() => void query.refetch()}
@@ -149,13 +150,14 @@ export function BookingsPage() {
       >
         {(rows) => (
           <div className="overflow-x-auto border-b border-border">
-            <table className="w-full min-w-[760px] text-left">
+            <table className="w-full min-w-[960px] text-left">
               <thead>
                 <tr className="border-y border-border text-xs uppercase text-muted-foreground">
                   <th className="py-3 font-medium">Booking</th>
-                  <th className="py-3 font-medium">Created</th>
+                  <th className="py-3 font-medium">Booked at</th>
                   <th className="py-3 font-medium">Customer</th>
-                  <th className="py-3 font-medium">Items</th>
+                  <th className="py-3 font-medium">Showtime</th>
+                  <th className="py-3 font-medium">Seats</th>
                   <th className="py-3 text-right font-medium">Total</th>
                   <th className="py-3 text-center font-medium">Status</th>
                   <th className="py-3">
@@ -166,16 +168,26 @@ export function BookingsPage() {
               <tbody>
                 {rows.map((booking) => (
                   <tr key={booking.id} className="border-b border-border last:border-0">
-                    <td className="py-4 font-mono text-sm font-semibold">{booking.bookingCode}</td>
+                    <td className="py-4 font-mono text-sm font-semibold">{booking.booking_code}</td>
                     <td className="py-4 text-sm text-muted-foreground">
-                      {formatDateTime(booking.createdAt)}
+                      {formatDateTime(booking.booking_time ?? booking.created_at)}
                     </td>
-                    <td className="py-4 font-mono text-xs text-muted-foreground">
-                      {booking.userId}
+                    <td className="py-4 text-sm">
+                      <p>{booking.customer_name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {booking.customer_email}
+                      </p>
                     </td>
-                    <td className="py-4 text-sm">{booking.details?.length ?? 0}</td>
+                    <td className="py-4 text-sm">
+                      <p>{booking.movie_title}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {booking.cinema_name} · {booking.room_name} ·{" "}
+                        {formatDateTime(booking.show_time)}
+                      </p>
+                    </td>
+                    <td className="py-4 text-sm tabular-nums">{booking.seat_count}</td>
                     <td className="py-4 text-right text-sm font-medium tabular-nums">
-                      {formatCurrency(booking.finalAmount)}
+                      {formatCurrency(Number(booking.final_amount))}
                     </td>
                     <td className="py-4 text-center">
                       <StatusBadge status={booking.status} />
@@ -192,7 +204,7 @@ export function BookingsPage() {
           </div>
         )}
       </AsyncDataView>
-      {query.data && query.data.total > query.data.pageSize && (
+      {query.data && query.data.totalItems > query.data.limit && (
         <div className="flex items-center justify-between py-4">
           <p className="text-xs text-muted-foreground">
             Page {page} of {query.data.totalPages}
@@ -255,57 +267,86 @@ export function BookingsPage() {
 }
 
 function BookingDetails({ booking }: { booking: Booking }) {
+  const discount = Number(booking.discount_amount);
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div>
-          <p className="font-mono text-sm font-semibold">{booking.bookingCode}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(booking.createdAt)}</p>
+          <p className="font-mono text-sm font-semibold">{booking.booking_code}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Booked {formatDateTime(booking.booking_time ?? booking.created_at)}
+          </p>
         </div>
-        <StatusBadge status={booking.status as BookingStatus} />
+        <StatusBadge status={booking.status} />
       </div>
-      <section>
-        <h3 className="mb-3 text-sm font-semibold">Reserved items</h3>
-        {booking.details?.length ? (
+      <section className="grid gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <h3 className="mb-2 font-semibold">Customer</h3>
+          <p>{booking.customer_name}</p>
+          <p className="text-muted-foreground">{booking.customer_email}</p>
+          {booking.customer_phone && (
+            <p className="text-muted-foreground">{booking.customer_phone}</p>
+          )}
+        </div>
+        <div>
+          <h3 className="mb-2 font-semibold">Screening</h3>
+          <p>{booking.movie_title}</p>
+          <p className="text-muted-foreground">
+            {booking.cinema_name} · {booking.room_name}
+          </p>
+          <p className="text-muted-foreground">{formatDateTime(booking.show_time)}</p>
+          <p className="text-muted-foreground">
+            {booking.seat_count} seat{booking.seat_count === 1 ? "" : "s"}
+          </p>
+        </div>
+      </section>
+      {booking.details && booking.details.length > 0 && (
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Reserved items</h3>
           <div className="divide-y divide-border border-y border-border">
             {booking.details.map((detail) => (
               <div key={detail.id} className="flex items-center justify-between gap-4 py-3 text-sm">
-                <div>
-                  <p>
-                    {detail.seatLabel || detail.comboName || "Booking item"}
-                    {detail.quantity && detail.quantity > 1 ? ` × ${detail.quantity}` : ""}
-                  </p>
-                  {detail.comboName && detail.seatLabel && (
-                    <p className="mt-1 text-xs text-muted-foreground">{detail.comboName}</p>
-                  )}
-                </div>
+                <p>
+                  {detail.seatLabel || detail.comboName || "Booking item"}
+                  {detail.quantity && detail.quantity > 1 ? ` × ${detail.quantity}` : ""}
+                </p>
                 <p className="tabular-nums">
                   {formatCurrency(detail.unitPrice * (detail.quantity ?? 1))}
                 </p>
               </div>
             ))}
           </div>
-        ) : (
-          <div className="border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
-            <TicketCheck className="mx-auto mb-2 size-5" />
-            No booking items returned.
-          </div>
+        </section>
+      )}
+      <section className="space-y-2 border-t border-border pt-4 text-sm">
+        <Row label="Tickets" value={formatCurrency(Number(booking.ticket_total))} />
+        <Row label="Combos" value={formatCurrency(Number(booking.combo_total))} />
+        <Row
+          label={booking.promotion_code ? `Discount (${booking.promotion_code})` : "Discount"}
+          value={`−${formatCurrency(discount)}`}
+        />
+        {booking.points_used > 0 && <Row label="Points used" value={String(booking.points_used)} />}
+        <div className="flex justify-between border-t border-border pt-3 font-semibold">
+          <span>Final amount</span>
+          <span>{formatCurrency(Number(booking.final_amount))}</span>
+        </div>
+        <Row label="Points earned" value={`+${booking.points_earned}`} />
+        {booking.status === "pending" && booking.expire_at && (
+          <Row label="Expires at" value={formatDateTime(booking.expire_at)} />
+        )}
+        {booking.confirmed_at && (
+          <Row label="Confirmed at" value={formatDateTime(booking.confirmed_at)} />
         )}
       </section>
-      <section className="space-y-2 border-t border-border pt-4 text-sm">
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">Subtotal</span>
-          <span>{formatCurrency(booking.totalAmount)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">Discount</span>
-          <span>−{formatCurrency(booking.discountAmount)}</span>
-        </div>
-        <div className="flex justify-between border-t border-border pt-3 font-semibold">
-          <span>Amount paid</span>
-          <span>{formatCurrency(booking.finalAmount)}</span>
-        </div>
-      </section>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums">{value}</span>
     </div>
   );
 }

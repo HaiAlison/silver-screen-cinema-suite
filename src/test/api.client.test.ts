@@ -94,10 +94,10 @@ describe("normalizePage helper", () => {
     const items = [{ id: "1" }, { id: "2" }];
     const normalized = normalizePage(items, 1, 10);
     expect(normalized).toEqual({
-      data: items,
-      page: 1,
-      pageSize: 10,
-      total: 2,
+      results: items,
+      offset: 1,
+      limit: 10,
+      totalItems: 2,
       totalPages: 1,
     });
   });
@@ -111,15 +111,21 @@ describe("normalizePage helper", () => {
       totalPages: 2,
     };
     const normalized = normalizePage(paginated, 1, 20);
-    expect(normalized).toEqual(paginated);
+    expect(normalized).toEqual({
+      results: paginated.data,
+      offset: 2,
+      limit: 5,
+      totalItems: 10,
+      totalPages: 2,
+    });
   });
 
   it("handles empty or invalid responses", () => {
     expect(normalizePage(null as unknown as { data: [] })).toEqual({
-      data: [],
-      page: 1,
-      pageSize: 20,
-      total: 0,
+      results: [],
+      offset: 1,
+      limit: 20,
+      totalItems: 0,
       totalPages: 0,
     });
   });
@@ -218,10 +224,10 @@ describe("normalizePage", () => {
     const result = normalizePage(items, 1, 10);
 
     expect(result).toEqual({
-      data: items,
-      page: 1,
-      pageSize: 10,
-      total: 2,
+      results: items,
+      offset: 1,
+      limit: 10,
+      totalItems: 2,
       totalPages: 1,
     });
   });
@@ -244,10 +250,10 @@ describe("normalizePage", () => {
     const result = normalizePage(response);
 
     expect(result).toEqual({
-      data: response.results,
-      page: 1,
-      pageSize: 25,
-      total: 5,
+      results: response.results,
+      offset: 1,
+      limit: 25,
+      totalItems: 5,
       totalPages: 1,
     });
   });
@@ -264,10 +270,10 @@ describe("normalizePage", () => {
     const result = normalizePage(response);
 
     expect(result).toEqual({
-      data: response.data,
-      page: 2,
-      pageSize: 10,
-      total: 20,
+      results: response.data,
+      offset: 2,
+      limit: 10,
+      totalItems: 20,
       totalPages: 2,
     });
   });
@@ -286,20 +292,20 @@ describe("normalizePage", () => {
     const result = normalizePage(response);
 
     expect(result).toEqual({
-      data: [{ id: "movie-1" }],
-      page: 1,
-      pageSize: 10,
-      total: 1,
+      results: [{ id: "movie-1" }],
+      offset: 1,
+      limit: 10,
+      totalItems: 1,
       totalPages: 1,
     });
   });
 
   it("handles null or invalid responses gracefully", () => {
     expect(normalizePage(null, 1, 20)).toEqual({
-      data: [],
-      page: 1,
-      pageSize: 20,
-      total: 0,
+      results: [],
+      offset: 1,
+      limit: 20,
+      totalItems: 0,
       totalPages: 0,
     });
   });

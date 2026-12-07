@@ -28,7 +28,7 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
   emptyDescription: "Try adjusting your search or add a movie to the catalogue.",
   service: movieService,
   columns: [
-    { key: "name", label: "Title", sortable: true },
+    { key: "title", label: "Title", sortable: true },
     {
       key: "duration_minutes",
       label: "Runtime",
@@ -55,7 +55,7 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
     },
   ],
   fields: [
-    { key: "name", label: "Title", required: true },
+    { key: "title", label: "Title", required: true },
     { key: "type", label: "Type", required: true, placeholder: "e.g. Feature Film" },
     { key: "rated", label: "Age rating", required: true, placeholder: "e.g. PG-13" },
     { key: "duration_minutes", label: "Runtime (minutes)", kind: "number", required: true },
@@ -79,7 +79,7 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
   ],
   parsePayload: (values) => {
     const payload: CreateMovieDTO = {
-      name: values["name"] ?? "",
+      title: values["title"] ?? "",
       description: values["description"] ?? "",
       type: values["type"] ?? "",
       rated: values["rated"] ?? "",
@@ -113,27 +113,27 @@ export const roomPageConfig: EntityPageConfig<Room, CreateRoomDTO, UpdateRoomDTO
   service: roomService,
   columns: [
     { key: "name", label: "Room", sortable: true },
-    { key: "cinemaId", label: "Cinema" },
-    { key: "roomType", label: "Format", sortable: true },
-    { key: "totalSeats", label: "Seats", sortable: true },
+    { key: "cinema_name", label: "Cinema" },
+    { key: "room_type", label: "Format", sortable: true },
+    { key: "total_seats", label: "Seats", sortable: true },
   ],
   fields: [
     { key: "name", label: "Room name", required: true },
-    { key: "cinemaId", label: "Cinema ID", required: true },
+    { key: "cinema_name", label: "Cinema", required: true },
     {
-      key: "roomType",
+      key: "room_type",
       label: "Room format",
       kind: "select",
       required: true,
       options: ["2D", "3D", "IMAX"],
     },
-    { key: "totalSeats", label: "Total seats", kind: "number", required: true },
+    { key: "total_seats", label: "Total seats", kind: "number", required: true },
   ],
   parsePayload: (values) => ({
-    cinemaId: values["cinemaId"] ?? "",
+    cinema_name: values["cinema_name"] ?? "",
     name: values["name"] ?? "",
-    roomType: (values["roomType"] ?? "2D") as Room["roomType"],
-    totalSeats: Number(values["totalSeats"]),
+    room_type: (values["room_type"] ?? "2D") as Room["room_type"],
+    total_seats: Number(values["total_seats"]),
   }),
 };
 
@@ -148,32 +148,68 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
     emptyDescription: "Add a screening to start building the cinema schedule.",
     service: showtimeService,
     columns: [
-      { key: "movieId", label: "Movie" },
-      { key: "roomId", label: "Room" },
-      { key: "startTime", label: "Starts", sortable: true },
-      { key: "endTime", label: "Ends" },
+      { key: "movie_name", label: "Movie", sortable: true },
+      { key: "cinema_name", label: "Cinema" },
+      { key: "room_name", label: "Room" },
       {
-        key: "price",
-        label: "Ticket price",
+        key: "start_time",
+        label: "Starts",
         sortable: true,
-        format: (value) => formatCurrency(Number(value)),
+        format: (value) => formatDateTime(value),
+      },
+      { key: "end_time", label: "Ends", format: (value) => formatDateTime(value) },
+      {
+        key: "language",
+        label: "Language",
+        format: (value, record) =>
+          record.subtitle_type
+            ? `${String(value ?? "")} · ${record.subtitle_type}`
+            : String(value ?? "—"),
+      },
+      {
+        key: "base_price",
+        label: "Base price",
+        sortable: true,
+        format: (value) => formatVnd(Number(value)),
+      },
+      { key: "available_seats", label: "Seats left", sortable: true },
+      { key: "status", label: "Status", sortable: true },
+      {
+        key: "is_active",
+        label: "Active",
+        format: (value) => (value ? "Active" : "Inactive"),
       },
     ],
     fields: [
-      { key: "movieId", label: "Movie ID", required: true },
-      { key: "roomId", label: "Room ID", required: true },
-      { key: "startTime", label: "Start time", kind: "date", required: true },
-      { key: "endTime", label: "End time", kind: "date", required: true },
-      { key: "price", label: "Base ticket price", kind: "number", required: true },
-      { key: "formatId", label: "Format ID", required: true },
+      { key: "movie_id", label: "Movie ID", required: true },
+      { key: "room_id", label: "Room ID", required: true },
+      {
+        key: "start_time",
+        label: "Start time",
+        required: true,
+        placeholder: "2026-12-01T03:00:00Z",
+      },
+      { key: "end_time", label: "End time", required: true, placeholder: "2026-12-01T05:46:00Z" },
+      { key: "language", label: "Language", required: true, placeholder: "e.g. vi" },
+      { key: "subtitle_type", label: "Subtitle type", placeholder: "e.g. vietsub" },
+      { key: "base_price", label: "Base ticket price (VND)", kind: "number", required: true },
+      {
+        key: "status",
+        label: "Status",
+        kind: "select",
+        required: true,
+        options: ["open", "closed", "cancelled"],
+      },
     ],
     parsePayload: (values) => ({
-      movieId: values["movieId"] ?? "",
-      roomId: values["roomId"] ?? "",
-      startTime: values["startTime"] ?? "",
-      endTime: values["endTime"] ?? "",
-      price: Number(values["price"]),
-      formatId: values["formatId"] ?? "",
+      movie_id: values["movie_id"] ?? "",
+      room_id: values["room_id"] ?? "",
+      start_time: values["start_time"] ?? "",
+      end_time: values["end_time"] ?? "",
+      language: values["language"] ?? "",
+      subtitle_type: values["subtitle_type"] ? values["subtitle_type"] : null,
+      base_price: Number(values["base_price"]),
+      status: values["status"] || "open",
     }),
   };
 
@@ -250,6 +286,23 @@ export const comboPageConfig: EntityPageConfig<Combo, CreateComboDTO, UpdateComb
     imageUrl: values["imageUrl"] ?? "",
   }),
 };
+
+function formatDateTime(value: unknown): string {
+  if (typeof value !== "string" || !value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(parsed);
+}
+
+function formatVnd(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
 
 function formatCurrency(value: number): string {
   if (!Number.isFinite(value)) return "—";

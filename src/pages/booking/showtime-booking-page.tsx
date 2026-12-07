@@ -1,0 +1,880 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  LogIn,
+  Search,
+  ShieldAlert,
+  Ticket,
+  Timer,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { BookingLayout, useStoredUser } from "@/components/booking/booking-layout";
+import { ComboPicker } from "@/components/booking/combo-picker";
+import { AgeRatingBadge } from "@/components/booking/movie-poster";
+import { EmptyState, QueryError } from "@/components/booking/query-state";
+import { SeatMap } from "@/components/booking/seat-map";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  useCatalogCombos,
+  useCheckout,
+  useCustomerSearch,
+  useHoldSeats,
+  useReleaseHold,
+  useShowtimeSeats,
+} from "@/hooks/booking-flow-queries";
+import { formatLongDate, formatTime, formatVnd, languageLabel } from "@/lib/booking-format";
+import {
+  HOLD_MINUTES,
+  MAX_SEATS_PER_BOOKING,
+  isSweetbox,
+  minimumAge,
+  validateSeatSelection,
+} from "@/lib/seat-rules";
+import { cn } from "@/lib/utils";
+import { CheckoutError, bookingFlowService } from "@/services/booking-flow.service";
+import type { Booking } from "@/types/booking.types";
+import type {
+  CatalogCombo,
+  CustomerAccount,
+  PaymentMethod,
+  ShowtimeSeat,
+  ShowtimeSeatInfo,
+} from "@/types/booking-flow.types";
+import type { SystemUser } from "@/types";
+
+type Step = "seats" | "combos" | "checkout" | "done";
+
+/** A pending booking that currently holds the selected seats (báo cáo 3.4). */
+interface SeatHold {
+  booking: Booking;
+  /** Hold deadline: the server's expire_at, never later than HOLD_MINUTES after we got it. */
+  deadline: number;
+  /** Combos already attached by an earlier payment attempt (BOOKING_COMBO PK is booking+combo). */
+  attachedComboIds: string[];
+}
+
+const steps: Array<{ value: Exclude<Step, "done">; label: string }> = [
+  { value: "seats", label: "Chọn ghế" },
+  { value: "combos", label: "Bắp nước" },
+  { value: "checkout", label: "Thanh toán" },
+];
+
+const paymentMethods: Array<{ value: PaymentMethod; label: string }> = [
+  { value: "momo", label: "Ví MoMo" },
+  { value: "zalopay", label: "ZaloPay" },
+  { value: "vnpay", label: "VNPAY" },
+  { value: "shopeepay", label: "ShopeePay" },
+  { value: "credit_card", label: "Thẻ tín dụng" },
+  { value: "banking", label: "Chuyển khoản" },
+  { value: "cash", label: "Tiền mặt tại quầy" },
+];
+
+function isStaffUser(user: SystemUser | null): boolean {
+  return Boolean(user && String(user.role).toLowerCase() !== "customer");
+}
+
+export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
+  const user = useStoredUser();
+  const isStaff = isStaffUser(user);
+  const seatMap = useShowtimeSeats(showtimeId);
+  const combos = useCatalogCombos();
+  const holdSeats = useHoldSeats(showtimeId);
+  const releaseHold = useReleaseHold(showtimeId);
+
+  const [step, setStep] = useState<Step>("seats");
+  const [selectedSeats, setSelectedSeats] = useState<ShowtimeSeat[]>([]);
+  const [comboQuantities, setComboQuantities] = useState<Record<string, number>>({});
+  const [bookerMode, setBookerMode] = useState<"self" | "customer">("self");
+  const [customer, setCustomer] = useState<CustomerAccount | null>(null);
+  const [hold, setHold] = useState<SeatHold | null>(null);
+  const [confirmed, setConfirmed] = useState<Booking | null>(null);
+
+  const selectedIds = useMemo(() => new Set(selectedSeats.map((seat) => seat.id)), [selectedSeats]);
+
+  // Release a hold that is still open when the customer leaves the page.
+  const holdRef = useRef<SeatHold | null>(null);
+  holdRef.current = hold;
+  useEffect(
+    () => () => {
+      const open = holdRef.current;
+      if (open) void bookingFlowService.releaseHold(open.booking.id).catch(() => undefined);
+    },
+    [],
+  );
+
+  // While nothing is held, drop seats someone else took after this page loaded.
+  useEffect(() => {
+    if (!seatMap.data || hold) return;
+    const booked = new Set(seatMap.data.seats.filter((s) => s.is_booked).map((s) => s.id));
+    setSelectedSeats((current) => {
+      const next = current.filter((seat) => !booked.has(seat.id));
+      if (next.length === current.length) return current;
+      toast.warning("Một số ghế bạn chọn vừa được người khác giữ hoặc mua và đã được bỏ chọn.");
+      return next;
+    });
+  }, [seatMap.data, hold]);
+
+  const toggleSeat = (seat: ShowtimeSeat) => {
+    setSelectedSeats((current) => {
+      if (current.some((item) => item.id === seat.id)) {
+        return current.filter((item) => item.id !== seat.id);
+      }
+      if (current.length >= MAX_SEATS_PER_BOOKING) {
+        toast.error(`Mỗi đơn chỉ được đặt tối đa ${MAX_SEATS_PER_BOOKING} ghế.`);
+        return current;
+      }
+      return [...current, seat];
+    });
+  };
+
+  const selectionError = useMemo(
+    () =>
+      seatMap.data && selectedIds.size > 0
+        ? validateSeatSelection(seatMap.data.seats, selectedIds)
+        : null,
+    [seatMap.data, selectedIds],
+  );
+
+  const bookerId = isStaff && bookerMode === "customer" ? customer?.id : user?.id;
+
+  const requestHold = async () => {
+    if (!seatMap.data || !bookerId) return;
+    const error = validateSeatSelection(seatMap.data.seats, selectedIds);
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    try {
+      const booking = await holdSeats.mutateAsync({
+        userId: bookerId,
+        showtimeId,
+        seatIds: selectedSeats.map((seat) => seat.id),
+        ticketTotal: estimatedTickets,
+        comboTotal,
+        discountAmount: 0,
+        promotionId: null,
+        pointsUsed: 0,
+        invoiceReceiverId: null,
+      });
+      const serverDeadline = booking.expire_at ? Date.parse(booking.expire_at) : Number.NaN;
+      const localDeadline = Date.now() + HOLD_MINUTES * 60_000;
+      setHold({
+        booking,
+        deadline: Number.isFinite(serverDeadline)
+          ? Math.min(serverDeadline, localDeadline)
+          : localDeadline,
+        attachedComboIds: [],
+      });
+      setStep("combos");
+      toast.success(`Đã giữ ${selectedSeats.length} ghế trong ${HOLD_MINUTES} phút.`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+
+  /**
+   * Gives the seats back (going back to the seat map, or the hold ran out). The seat map is
+   * reloaded before the hold is cleared, otherwise the stale map would still show our own
+   * held seats as taken and deselect them.
+   */
+  const { mutateAsync: releaseHoldAsync } = releaseHold;
+  const { refetch: refetchSeats } = seatMap;
+  const dropHold = useCallback(
+    async (reason: "back" | "expired") => {
+      const current = holdRef.current;
+      if (reason === "expired") {
+        toast.error(
+          `Hết ${HOLD_MINUTES} phút giữ ghế. Ghế đã được nhả cho khách khác, vui lòng chọn lại.`,
+        );
+      }
+      if (current) await releaseHoldAsync(current.booking.id).catch(() => undefined);
+      await refetchSeats();
+      setHold(null);
+      setStep("seats");
+    },
+    [releaseHoldAsync, refetchSeats],
+  );
+
+  const selectedCombos = useMemo(
+    () =>
+      (combos.data ?? [])
+        .map((combo) => ({ combo, quantity: comboQuantities[combo.id] ?? 0 }))
+        .filter((item) => item.quantity > 0),
+    [combos.data, comboQuantities],
+  );
+
+  const estimatedTickets = selectedSeats.reduce((sum, seat) => sum + Number(seat.price), 0);
+  const ticketTotal = hold ? Number(hold.booking.ticket_total) : estimatedTickets;
+  const comboTotal = selectedCombos.reduce(
+    (sum, item) => sum + Number(item.combo.unit_price) * item.quantity,
+    0,
+  );
+
+  if (seatMap.isLoading) {
+    return (
+      <BookingLayout>
+        <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+          <Skeleton className="h-[480px] w-full" />
+          <Skeleton className="h-80 w-full" />
+        </div>
+      </BookingLayout>
+    );
+  }
+
+  if (seatMap.error || !seatMap.data) {
+    return (
+      <BookingLayout>
+        <QueryError
+          error={seatMap.error ?? new Error("Không tải được suất chiếu.")}
+          onRetry={() => void seatMap.refetch()}
+        />
+      </BookingLayout>
+    );
+  }
+
+  const showtime = seatMap.data.showtime;
+  // 3.1 – sale is only open while now <= start_time and the showtime is still sellable.
+  const started = new Date(showtime.start_time).getTime() <= Date.now();
+  const unavailable =
+    !hold && (started || ["ended", "cancelled", "full"].includes(showtime.status));
+
+  if (step === "done" && confirmed) {
+    return (
+      <BookingLayout>
+        <BookingSuccess booking={confirmed} showtime={showtime} />
+      </BookingLayout>
+    );
+  }
+
+  const seatAction = !user ? (
+    <Button asChild className="w-full">
+      <Link to="/login">
+        <LogIn className="mr-2 size-4" />
+        Đăng nhập để giữ ghế
+      </Link>
+    </Button>
+  ) : (
+    <Button
+      className="w-full"
+      disabled={
+        selectedSeats.length === 0 || Boolean(selectionError) || !bookerId || holdSeats.isPending
+      }
+      onClick={() => void requestHold()}
+    >
+      {holdSeats.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+      {holdSeats.isPending ? "Đang giữ ghế…" : "Giữ ghế & tiếp tục"}
+    </Button>
+  );
+
+  return (
+    <BookingLayout>
+      <Link
+        to="/booking/movies/$movieId"
+        params={{ movieId: showtime.movie_id }}
+        className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="size-4" />
+        Đổi suất chiếu
+      </Link>
+
+      <StepIndicator current={step} />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="min-w-0 space-y-4">
+          {unavailable ? (
+            <EmptyState
+              title="Suất chiếu không còn mở bán"
+              description="Suất chiếu này đã bắt đầu, kết thúc, bị hủy hoặc đã hết vé. Vui lòng chọn suất khác."
+            />
+          ) : step === "seats" ? (
+            <>
+              <section className="rounded-md border border-border p-4 sm:p-6">
+                <SeatMap
+                  seats={seatMap.data.seats}
+                  selectedIds={selectedIds}
+                  onToggle={toggleSeat}
+                />
+              </section>
+              <SeatRulesNote error={selectionError} />
+              {isStaff && user && (
+                <BookerPanel
+                  user={user}
+                  mode={bookerMode}
+                  onModeChange={setBookerMode}
+                  customer={customer}
+                  onCustomerChange={setCustomer}
+                />
+              )}
+            </>
+          ) : step === "combos" ? (
+            <ComboStep
+              combos={combos.data}
+              isLoading={combos.isLoading}
+              error={combos.error}
+              onRetry={() => void combos.refetch()}
+              quantities={comboQuantities}
+              onChange={(comboId, quantity) =>
+                setComboQuantities((current) => ({ ...current, [comboId]: quantity }))
+              }
+            />
+          ) : hold ? (
+            <CheckoutStep
+              showtimeId={showtimeId}
+              hold={hold}
+              combos={selectedCombos}
+              onHoldChange={setHold}
+              onBack={() => setStep("combos")}
+              onConfirmed={(booking) => {
+                setHold(null);
+                setConfirmed(booking);
+                setStep("done");
+              }}
+            />
+          ) : null}
+        </div>
+
+        <OrderSummary
+          showtime={showtime}
+          seats={selectedSeats}
+          combos={selectedCombos}
+          ticketTotal={ticketTotal}
+          comboTotal={comboTotal}
+          hold={hold}
+          onHoldExpired={() => void dropHold("expired")}
+          action={
+            unavailable ? null : step === "seats" ? (
+              seatAction
+            ) : step === "combos" ? (
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  disabled={releaseHold.isPending}
+                  onClick={() => void dropHold("back")}
+                >
+                  Chọn lại ghế
+                </Button>
+                <Button className="flex-1" onClick={() => setStep("checkout")}>
+                  Tiếp tục
+                </Button>
+              </div>
+            ) : null
+          }
+        />
+      </div>
+    </BookingLayout>
+  );
+}
+
+function StepIndicator({ current }: { current: Step }) {
+  const currentIndex = steps.findIndex((item) => item.value === current);
+  return (
+    <ol className="flex items-center gap-2 text-sm">
+      {steps.map((item, index) => (
+        <li key={item.value} className="flex items-center gap-2">
+          <span
+            className={cn(
+              "flex size-7 items-center justify-center rounded-full border text-xs font-bold",
+              index < currentIndex && "border-primary bg-primary/15 text-primary",
+              index === currentIndex && "border-primary bg-primary text-primary-foreground",
+              index > currentIndex && "border-border text-muted-foreground",
+            )}
+          >
+            {index + 1}
+          </span>
+          <span className={cn(index === currentIndex ? "font-semibold" : "text-muted-foreground")}>
+            {item.label}
+          </span>
+          {index < steps.length - 1 && <span className="mx-2 h-px w-6 bg-border sm:w-12" />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function SeatRulesNote({ error }: { error: string | null }) {
+  return (
+    <div
+      className={cn(
+        "rounded-md border p-4 text-sm",
+        error ? "border-destructive/40 bg-destructive/10" : "border-border",
+      )}
+      role={error ? "alert" : undefined}
+    >
+      {error ? (
+        <p className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
+          {error}
+        </p>
+      ) : (
+        <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+          <li>Tối đa {MAX_SEATS_PER_BOOKING} ghế mỗi đơn.</li>
+          <li>Không để trống đúng 1 ghế lẻ giữa các ghế hoặc sát lối đi.</li>
+          <li>Ghế Sweetbox là ghế đôi, phải chọn theo cặp.</li>
+          <li>
+            Ghế được giữ {HOLD_MINUTES} phút kể từ khi bấm “Giữ ghế”; quá hạn chưa thanh toán ghế sẽ
+            được nhả.
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function BookerPanel({
+  user,
+  mode,
+  onModeChange,
+  customer,
+  onCustomerChange,
+}: {
+  user: SystemUser;
+  mode: "self" | "customer";
+  onModeChange: (mode: "self" | "customer") => void;
+  customer: CustomerAccount | null;
+  onCustomerChange: (customer: CustomerAccount | null) => void;
+}) {
+  return (
+    <section className="rounded-md border border-border p-5">
+      <h2 className="font-semibold">Người đặt vé</h2>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup">
+        <ChoiceCard
+          checked={mode === "self"}
+          onSelect={() => onModeChange("self")}
+          title="Tài khoản của tôi"
+          description={`${user.name} · ${user.email}`}
+        />
+        <ChoiceCard
+          checked={mode === "customer"}
+          onSelect={() => onModeChange("customer")}
+          title="Đặt cho khách hàng"
+          description="Bán vé tại quầy cho khách đã có tài khoản"
+        />
+      </div>
+      {mode === "customer" && <CustomerSearch selected={customer} onSelect={onCustomerChange} />}
+    </section>
+  );
+}
+
+function ComboStep({
+  combos,
+  isLoading,
+  error,
+  onRetry,
+  quantities,
+  onChange,
+}: {
+  combos: CatalogCombo[] | undefined;
+  isLoading: boolean;
+  error: Error | null;
+  onRetry: () => void;
+  quantities: Record<string, number>;
+  onChange: (comboId: string, quantity: number) => void;
+}) {
+  return (
+    <section>
+      <h2 className="mb-1 font-display text-2xl font-semibold uppercase tracking-wide">
+        Combo bắp nước
+      </h2>
+      <p className="mb-4 text-sm text-muted-foreground">
+        Không bắt buộc. Combo được gắn vào đơn khi bạn thanh toán.
+      </p>
+      {isLoading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-20 w-full" />
+        </div>
+      ) : error ? (
+        <QueryError error={error} onRetry={onRetry} />
+      ) : !combos?.length ? (
+        <EmptyState title="Chưa có combo" description="Hiện chưa có combo nào đang bán." />
+      ) : (
+        <ComboPicker combos={combos} quantities={quantities} onChange={onChange} />
+      )}
+    </section>
+  );
+}
+
+function CheckoutStep({
+  showtimeId,
+  hold,
+  combos,
+  onHoldChange,
+  onBack,
+  onConfirmed,
+}: {
+  showtimeId: string;
+  hold: SeatHold;
+  combos: Array<{ combo: CatalogCombo; quantity: number }>;
+  onHoldChange: (hold: SeatHold) => void;
+  onBack: () => void;
+  onConfirmed: (booking: Booking) => void;
+}) {
+  const [method, setMethod] = useState<PaymentMethod>("momo");
+  const checkout = useCheckout(showtimeId);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const pay = async () => {
+    setFailure(null);
+    try {
+      const result = await checkout.mutateAsync({
+        booking: hold.booking,
+        combos: combos.map((item) => ({ comboId: item.combo.id, quantity: item.quantity })),
+        attachedComboIds: hold.attachedComboIds,
+        method,
+      });
+      toast.success(`Đặt vé thành công · ${result.booking.booking_code}`);
+      onConfirmed(result.booking);
+    } catch (error) {
+      if (error instanceof CheckoutError) {
+        onHoldChange({ ...hold, booking: error.booking, attachedComboIds: error.attachedComboIds });
+      }
+      setFailure((error as Error).message);
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <section className="space-y-6">
+      <div className="rounded-md border border-border p-5">
+        <h2 className="font-semibold">Phương thức thanh toán</h2>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup">
+          {paymentMethods.map((item) => (
+            <ChoiceCard
+              key={item.value}
+              checked={method === item.value}
+              onSelect={() => setMethod(item.value)}
+              title={item.label}
+            />
+          ))}
+        </div>
+      </div>
+
+      <p className="flex items-start gap-2 rounded-md border border-border p-4 text-sm text-muted-foreground">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+        Vé đã thanh toán thành công không thể hủy hoặc hoàn tiền. Số tiền thanh toán do hệ thống
+        tính từ giá ghế, combo, khuyến mãi và điểm sử dụng.
+      </p>
+
+      {failure && (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+        >
+          Thanh toán chưa thành công: {failure}. Đơn{" "}
+          <span className="font-mono font-semibold">{hold.booking.booking_code}</span> vẫn đang giữ
+          ghế, bạn có thể thử lại trước khi hết giờ.
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <Button variant="outline" disabled={checkout.isPending} onClick={onBack}>
+          Quay lại
+        </Button>
+        <Button className="flex-1" disabled={checkout.isPending} onClick={() => void pay()}>
+          {checkout.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+          {checkout.isPending ? "Đang thanh toán…" : failure ? "Thanh toán lại" : "Thanh toán"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ChoiceCard({
+  checked,
+  onSelect,
+  title,
+  description,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={cn(
+        "rounded-md border px-4 py-3 text-left transition-colors",
+        checked ? "border-primary bg-primary/10" : "border-border hover:border-foreground/40",
+      )}
+    >
+      <span className="block text-sm font-semibold">{title}</span>
+      {description && (
+        <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
+      )}
+    </button>
+  );
+}
+
+function CustomerSearch({
+  selected,
+  onSelect,
+}: {
+  selected: CustomerAccount | null;
+  onSelect: (customer: CustomerAccount | null) => void;
+}) {
+  const [input, setInput] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(input.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [input]);
+  const results = useCustomerSearch(search, search.length >= 2);
+
+  return (
+    <div className="mt-4">
+      {selected ? (
+        <div className="flex items-center justify-between rounded-md border border-primary/50 bg-primary/5 px-4 py-3 text-sm">
+          <div>
+            <p className="font-semibold">{selected.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {selected.email}
+              {selected.phone ? ` · ${selected.phone}` : ""}
+            </p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => onSelect(null)}>
+            Đổi
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Tìm khách theo tên, email hoặc số điện thoại"
+              aria-label="Tìm khách hàng"
+            />
+          </div>
+          {search.length >= 2 && (
+            <div className="mt-2 rounded-md border border-border">
+              {results.isLoading ? (
+                <p className="p-3 text-sm text-muted-foreground">Đang tìm…</p>
+              ) : results.error ? (
+                <p className="p-3 text-sm text-destructive">{results.error.message}</p>
+              ) : !results.data?.length ? (
+                <p className="p-3 text-sm text-muted-foreground">Không tìm thấy khách hàng.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {results.data.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        disabled={!item.is_active}
+                        onClick={() => onSelect(item)}
+                        className="w-full px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
+                      >
+                        <span className="font-medium">{item.name}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {item.email}
+                          {!item.is_active ? " · đã khóa" : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function HoldCountdown({ deadline, onExpire }: { deadline: number; onExpire: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const expiredRef = useRef(false);
+  const remaining = Math.max(0, deadline - now);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (remaining === 0 && !expiredRef.current) {
+      expiredRef.current = true;
+      onExpire();
+    }
+  }, [remaining, onExpire]);
+
+  const minutes = Math.floor(remaining / 60_000);
+  const seconds = Math.floor((remaining % 60_000) / 1000);
+  const urgent = remaining < 2 * 60_000;
+
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between rounded-md border px-3 py-2 text-sm",
+        urgent ? "border-destructive/50 bg-destructive/10" : "border-primary/40 bg-primary/5",
+      )}
+      role="timer"
+      aria-live={urgent ? "assertive" : "off"}
+    >
+      <span className="flex items-center gap-2">
+        <Timer className={cn("size-4", urgent ? "text-destructive" : "text-primary")} />
+        Thời gian giữ ghế
+      </span>
+      <span className="font-mono text-lg font-bold tabular-nums">
+        {String(minutes).padStart(2, "0")}:{String(seconds).padStart(2, "0")}
+      </span>
+    </div>
+  );
+}
+
+function OrderSummary({
+  showtime,
+  seats,
+  combos,
+  ticketTotal,
+  comboTotal,
+  hold,
+  onHoldExpired,
+  action,
+}: {
+  showtime: ShowtimeSeatInfo;
+  seats: ShowtimeSeat[];
+  combos: Array<{ combo: CatalogCombo; quantity: number }>;
+  ticketTotal: number;
+  comboTotal: number;
+  hold: SeatHold | null;
+  onHoldExpired: () => void;
+  action: ReactNode;
+}) {
+  const requiredAge = minimumAge(showtime.age_rating);
+  const sweetboxSeats = seats.filter(isSweetbox).length;
+
+  return (
+    <aside className="h-fit space-y-4 rounded-md border border-border p-5 lg:sticky lg:top-24">
+      {hold && <HoldCountdown deadline={hold.deadline} onExpire={onHoldExpired} />}
+      <div className="flex items-start gap-2">
+        <AgeRatingBadge rating={showtime.age_rating} />
+        <h2 className="font-semibold leading-snug">{showtime.movie_title}</h2>
+      </div>
+      {requiredAge > 0 && (
+        <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+          Phim {showtime.age_rating.toUpperCase()}: chỉ dành cho khán giả từ {requiredAge} tuổi trở
+          lên. Hệ thống kiểm tra ngày sinh trong tài khoản khi giữ ghế.
+        </p>
+      )}
+      <dl className="space-y-1.5 text-sm">
+        <SummaryRow label="Rạp" value={showtime.cinema_name} />
+        <SummaryRow
+          label="Phòng"
+          value={`${showtime.room_name} · ${showtime.room_type.toUpperCase()}`}
+        />
+        <SummaryRow label="Ngày" value={formatLongDate(showtime.start_time)} />
+        <SummaryRow
+          label="Suất"
+          value={`${formatTime(showtime.start_time)} – ${formatTime(showtime.end_time)}`}
+        />
+        <SummaryRow
+          label="Ngôn ngữ"
+          value={`${languageLabel(showtime.language)}${showtime.subtitle_type ? ` · ${showtime.subtitle_type}` : ""}`}
+        />
+      </dl>
+      <dl className="space-y-1.5 border-t border-border pt-4 text-sm">
+        <SummaryRow
+          label={`Ghế (${seats.length}/${MAX_SEATS_PER_BOOKING})`}
+          value={
+            seats.length
+              ? seats
+                  .map((seat) => seat.seat_label)
+                  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                  .join(", ")
+              : "—"
+          }
+        />
+        {sweetboxSeats > 0 && (
+          <SummaryRow label="Trong đó Sweetbox" value={String(sweetboxSeats)} />
+        )}
+        <SummaryRow
+          label={hold ? "Tiền vé" : "Tiền vé (ước tính)"}
+          value={formatVnd(ticketTotal)}
+        />
+        {combos.map((item) => (
+          <SummaryRow
+            key={item.combo.id}
+            label={`${item.combo.name} × ${item.quantity}`}
+            value={formatVnd(Number(item.combo.unit_price) * item.quantity)}
+          />
+        ))}
+        {hold && <SummaryRow label="Mã đơn" value={hold.booking.booking_code} />}
+      </dl>
+      <div className="flex items-baseline justify-between border-t border-border pt-4">
+        <span className="text-sm text-muted-foreground">Tạm tính</span>
+        <span className="font-display text-2xl font-bold text-primary">
+          {formatVnd(ticketTotal + comboTotal)}
+        </span>
+      </div>
+      {action}
+    </aside>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="text-right font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function BookingSuccess({ booking, showtime }: { booking: Booking; showtime: ShowtimeSeatInfo }) {
+  return (
+    <section className="mx-auto max-w-lg rounded-md border border-border p-8 text-center">
+      <CheckCircle2 className="mx-auto size-12 text-emerald-500" />
+      <h1 className="mt-4 font-display text-3xl font-bold uppercase tracking-wide">
+        Đặt vé thành công
+      </h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Mã đặt vé của bạn. Vui lòng xuất trình mã này tại quầy hoặc cửa soát vé.
+      </p>
+      <p className="mt-4 rounded-md bg-muted py-3 font-mono text-2xl font-bold tracking-widest">
+        {booking.booking_code}
+      </p>
+      <dl className="mt-6 space-y-1.5 text-left text-sm">
+        <SummaryRow label="Phim" value={showtime.movie_title} />
+        <SummaryRow label="Rạp" value={`${showtime.cinema_name} · ${showtime.room_name}`} />
+        <SummaryRow
+          label="Suất chiếu"
+          value={`${formatTime(showtime.start_time)}, ${formatLongDate(showtime.start_time)}`}
+        />
+        <SummaryRow label="Số ghế" value={String(booking.seat_count)} />
+        <SummaryRow label="Tiền vé" value={formatVnd(booking.ticket_total)} />
+        <SummaryRow label="Combo" value={formatVnd(booking.combo_total)} />
+        {Number(booking.discount_amount) > 0 && (
+          <SummaryRow label="Giảm giá" value={`−${formatVnd(booking.discount_amount)}`} />
+        )}
+        <SummaryRow label="Đã thanh toán" value={formatVnd(booking.final_amount)} />
+        <SummaryRow label="Điểm tích lũy" value={`+${booking.points_earned}`} />
+        <SummaryRow label="Trạng thái" value={booking.status} />
+      </dl>
+      <p className="mt-4 text-xs text-muted-foreground">
+        Vé đã thanh toán không thể hủy hoặc hoàn tiền.
+      </p>
+      <div className="mt-6 flex justify-center gap-2">
+        <Button asChild variant="outline">
+          <Link to="/booking">
+            <Ticket className="mr-2 size-4" />
+            Đặt vé khác
+          </Link>
+        </Button>
+      </div>
+    </section>
+  );
+}

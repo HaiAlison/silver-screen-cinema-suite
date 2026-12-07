@@ -10,7 +10,7 @@ export class BaseCrudService<
   constructor(private readonly resourcePath: string) {}
 
   async getAll(params?: TFilter): Promise<PaginatedResponse<TEntity>> {
-    const response = await apiClient.get<unknown>(`/${this.resourcePath}`, { params });
+    const response = await apiClient.get<unknown>(`/${this.resourcePath}`, { ...params });
     return normalizePage<TEntity>(
       response as TEntity[] | PaginatedResponse<TEntity>,
       params?.offset ?? 1,

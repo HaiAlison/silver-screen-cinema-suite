@@ -2,10 +2,10 @@ export type RoomType = "2D" | "3D" | "IMAX";
 
 export interface Room {
   id: string;
-  cinemaId: string;
+  cinema_name: string;
   name: string;
-  totalSeats: number;
-  roomType: RoomType;
+  total_seats: number;
+  room_type: RoomType;
 }
 
 export interface SeatType {

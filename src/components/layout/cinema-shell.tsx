@@ -10,6 +10,7 @@ import {
   LogIn,
   Menu,
   Popcorn,
+  Ticket,
   TicketCheck,
   User as UserIcon,
   Users,
@@ -27,6 +28,7 @@ import type { SystemUser } from "@/types";
 
 const navigation = [
   { label: "Overview", path: "/", icon: LayoutDashboard },
+  { label: "Book tickets", path: "/booking", icon: Ticket },
   { label: "Movies", path: "/movies", icon: Film },
   { label: "Showtimes", path: "/showtimes", icon: Clapperboard },
   { label: "Rooms", path: "/rooms", icon: Armchair },

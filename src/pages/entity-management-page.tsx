@@ -214,12 +214,12 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
           </Select>
         )}
         <p className="ml-auto text-xs tabular-nums text-muted-foreground">
-          {query.data ? `${query.data.total} records` : ""}
+          {query.data ? `${query.data.totalItems} records` : ""}
         </p>
       </div>
 
       <AsyncDataView
-        data={query.data?.data}
+        data={query.data?.results}
         isLoading={query.isLoading}
         error={query.error}
         onRetry={() => void query.refetch()}
@@ -245,7 +245,7 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
         )}
       </AsyncDataView>
 
-      {query.data && query.data.total > 0 && (
+      {query.data && query.data.totalItems > 0 && (
         <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
             Page {page} of {totalPages}

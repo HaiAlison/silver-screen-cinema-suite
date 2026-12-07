@@ -6,9 +6,9 @@ export const dashboardService = {
   getMetrics: () => apiClient.get<DashboardMetrics>("/dashboard/metrics"),
   getRecentBookings: (pageSize = 6) =>
     apiClient.get<PaginatedResponse<Booking> | Booking[]>("/bookings", {
-      page: 1,
-      pageSize,
-      sortBy: "createdAt",
+      offset: 1,
+      limit: pageSize,
+      sortBy: "created_at",
       sortOrder: "desc",
     }),
 };
