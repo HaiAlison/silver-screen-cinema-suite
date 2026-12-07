@@ -1,11 +1,25 @@
 import { apiClient } from "@/services/api.client";
-import type { AggregationParams, ReportFilterParams, ReportRow } from "@/types/common.types";
+import type {
+  OccupancyReportParams,
+  OccupancyReportRow,
+  RevenueReportParams,
+  RevenueReportRow,
+  SummaryReportParams,
+  SummaryReportRow,
+} from "@/types/report.types";
 
+/** Cinema reports (`/reports`, admin only). Empty filters are left out of the query string. */
 export const reportService = {
-  executeComplexFilterProcedure: (filters: ReportFilterParams) =>
-    apiClient.post<ReportRow[]>("/reports/procedures/complex-filter", filters),
-  executeAggregationProcedure: (params: AggregationParams) =>
-    apiClient.post<ReportRow[]>("/reports/procedures/aggregation", params),
-  callStoredFunction: (params: Record<string, unknown>) =>
-    apiClient.post<{ result: unknown }>("/reports/functions/execute", params),
+  revenue: (params: RevenueReportParams) =>
+    apiClient.get<RevenueReportRow[]>("/reports/revenue", compact(params)),
+  summary: (params: SummaryReportParams) =>
+    apiClient.get<SummaryReportRow[]>("/reports/summary", compact(params)),
+  occupancy: (params: OccupancyReportParams) =>
+    apiClient.get<OccupancyReportRow[]>("/reports/occupancy", compact(params)),
 };
+
+function compact(params: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined && value !== ""),
+  );
+}

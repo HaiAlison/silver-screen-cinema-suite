@@ -55,100 +55,113 @@ export function cleanQueryParams(params: unknown): Record<string, unknown> | und
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
-// Request Interceptor: Tự động đính kèm accessToken & loại bỏ empty/ALL params
-axiosInstance.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = authService.getStoredToken();
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+/**
+ * Adds the session to every request of `instance`: attaches `Authorization: Bearer <accessToken>`
+ * and, on a 401, refreshes the token once and replays the request. Register it before any
+ * response interceptor that reshapes errors, since the refresh needs the raw AxiosError.
+ */
+export function withAuth(instance: AxiosInstance): AxiosInstance {
+  instance.interceptors.request.use(
+    (config: InternalAxiosRequestConfig) => {
+      const token = authService.getStoredToken();
+      if (token && config.headers) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    },
+    (error: AxiosError) => Promise.reject(error),
+  );
 
-    if (config.params) {
-      config.params = cleanQueryParams(config.params);
-    }
+  // Response Interceptor: Xử lý 401 & gọi refresh token qua cookie / body
+  instance.interceptors.response.use(
+    (response: AxiosResponse) => response,
+    async (error: AxiosError) => {
+      const originalRequest = error.config as CustomAxiosRequestConfig | undefined;
 
-    return config;
-  },
-  (error: AxiosError) => Promise.reject(error),
-);
+      if (!originalRequest) {
+        return Promise.reject(error);
+      }
 
-// Response Interceptor: Xử lý 401 & gọi refresh token qua cookie / body
-axiosInstance.interceptors.response.use(
-  (response: AxiosResponse) => response,
-  async (error: AxiosError) => {
-    const originalRequest = error.config as CustomAxiosRequestConfig | undefined;
+      const ignoredPaths = ["/auth/login", "/auth/refresh", "/auth/mfa/verify-login"];
+      const isIgnoredPath = ignoredPaths.some((path) => originalRequest.url?.includes(path));
 
-    if (!originalRequest) {
-      return Promise.reject(error);
-    }
+      if (error.response?.status === 401 && !originalRequest._retry && !isIgnoredPath) {
+        originalRequest._retry = true;
 
-    const ignoredPaths = ["/auth/login", "/auth/refresh", "/auth/mfa/verify-login"];
-    const isIgnoredPath = ignoredPaths.some((path) => originalRequest.url?.includes(path));
-
-    if (error.response?.status === 401 && !originalRequest._retry && !isIgnoredPath) {
-      originalRequest._retry = true;
-
-      try {
-        // Backend nhận refreshToken qua HTTP cookie hoặc payload
-        const storedRefreshToken = authService.getStoredRefreshToken();
-        const refreshResponse = await axiosInstance.post<{
-          accessToken?: string;
-          refreshToken?: string;
-          refresh_token?: string;
-          data?: {
+        try {
+          // Backend nhận refreshToken qua HTTP cookie hoặc payload
+          const storedRefreshToken = authService.getStoredRefreshToken();
+          const refreshResponse = await instance.post<{
             accessToken?: string;
-            access_token?: string;
             refreshToken?: string;
             refresh_token?: string;
-          };
-        }>("/auth/refresh", {
-          refreshToken: storedRefreshToken,
-          refresh_token: storedRefreshToken,
-        });
+            data?: {
+              accessToken?: string;
+              access_token?: string;
+              refreshToken?: string;
+              refresh_token?: string;
+            };
+          }>("/auth/refresh", {
+            refreshToken: storedRefreshToken,
+            refresh_token: storedRefreshToken,
+          });
 
-        const newAccessToken =
-          refreshResponse.data?.accessToken ||
-          refreshResponse.data?.data?.accessToken ||
-          refreshResponse.data?.data?.access_token;
+          const newAccessToken =
+            refreshResponse.data?.accessToken ||
+            refreshResponse.data?.data?.accessToken ||
+            refreshResponse.data?.data?.access_token;
 
-        if (!newAccessToken) {
-          throw new Error("No access token returned from refresh endpoint");
+          if (!newAccessToken) {
+            throw new Error("No access token returned from refresh endpoint");
+          }
+
+          const newRefreshToken =
+            refreshResponse.data?.refreshToken ||
+            refreshResponse.data?.refresh_token ||
+            refreshResponse.data?.data?.refreshToken ||
+            refreshResponse.data?.data?.refresh_token;
+
+          const currentUser = authService.getStoredUser();
+          if (currentUser) {
+            authService.setSession(
+              newAccessToken,
+              currentUser,
+              newRefreshToken || storedRefreshToken || undefined,
+            );
+          } else if (newRefreshToken) {
+            authService.setRefreshTokenCookie(newRefreshToken);
+          }
+
+          if (originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+          }
+
+          return instance(originalRequest);
+        } catch (refreshError) {
+          authService.clearSession();
+          if (typeof window !== "undefined") {
+            window.location.href = "/login";
+          }
+          return Promise.reject(refreshError);
         }
-
-        const newRefreshToken =
-          refreshResponse.data?.refreshToken ||
-          refreshResponse.data?.refresh_token ||
-          refreshResponse.data?.data?.refreshToken ||
-          refreshResponse.data?.data?.refresh_token;
-
-        const currentUser = authService.getStoredUser();
-        if (currentUser) {
-          authService.setSession(
-            newAccessToken,
-            currentUser,
-            newRefreshToken || storedRefreshToken || undefined,
-          );
-        } else if (newRefreshToken) {
-          authService.setRefreshTokenCookie(newRefreshToken);
-        }
-
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-        }
-
-        return axiosInstance(originalRequest);
-      } catch (refreshError) {
-        authService.clearSession();
-        if (typeof window !== "undefined") {
-          window.location.href = "/login";
-        }
-        return Promise.reject(refreshError);
       }
-    }
 
-    return Promise.reject(error);
-  },
-);
+      return Promise.reject(error);
+    },
+  );
+
+  return instance;
+}
+
+withAuth(axiosInstance);
+
+// Loại bỏ empty/ALL params
+axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (config.params) {
+    config.params = cleanQueryParams(config.params);
+  }
+  return config;
+});
 
 // Generic API methods: GET, POST, PUT, PATCH, DELETE
 export const api = {

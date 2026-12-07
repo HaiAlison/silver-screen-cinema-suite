@@ -36,18 +36,18 @@ export function DashboardPage() {
   const metricCards = [
     {
       label: "Total revenue",
-      value: metrics.data ? formatCurrency(metrics.data.totalRevenue) : undefined,
-      change: metrics.data?.revenueChangePercent,
+      value: metrics.data ? formatCurrency(Number(metrics.data.total_revenue)) : undefined,
+      change: toPercent(metrics.data?.revenue_change_pct),
       icon: ArrowUpRight,
     },
     {
       label: "Total bookings",
-      value: metrics.data?.totalBookings,
-      change: metrics.data?.bookingsChangePercent,
+      value: metrics.data?.total_bookings,
+      change: toPercent(metrics.data?.bookings_change_pct),
       icon: TicketCheck,
     },
-    { label: "Active movies", value: metrics.data?.activeMovies, icon: Film },
-    { label: "Registered users", value: metrics.data?.registeredUsers, icon: Users },
+    { label: "Active movies", value: metrics.data?.active_movies, icon: Film },
+    { label: "Registered users", value: metrics.data?.registered_users, icon: Users },
   ];
 
   return (
@@ -77,7 +77,7 @@ export function DashboardPage() {
                 ) : (
                   <ArrowDownRight className="size-3.5" />
                 )}
-                {Math.abs(change)}% from last period
+                {Math.abs(change)}% vs last month
               </p>
             )}
           </article>
@@ -194,6 +194,13 @@ export function StatusBadge({ status }: { status: BookingStatus }) {
       {normalized || "—"}
     </Badge>
   );
+}
+
+/** A change percentage from the API, or undefined when there is nothing to compare. */
+function toPercent(value: string | null | undefined): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 export function formatCurrency(value: number): string {

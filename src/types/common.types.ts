@@ -33,13 +33,21 @@ export interface ApiErrorBody {
   status: number;
 }
 
+/**
+ * `GET /reports/overview`. Totals cover every confirmed booking; the changes compare this
+ * month with last month (null when last month had none). Money comes back as decimal strings.
+ */
 export interface DashboardMetrics {
-  totalRevenue: number;
-  totalBookings: number;
-  activeMovies: number;
-  registeredUsers: number;
-  revenueChangePercent?: number;
-  bookingsChangePercent?: number;
+  total_revenue: string;
+  total_bookings: number;
+  revenue_this_month: string;
+  revenue_last_month: string;
+  bookings_this_month: number;
+  bookings_last_month: number;
+  revenue_change_pct: string | null;
+  bookings_change_pct: string | null;
+  active_movies: number;
+  registered_users: number;
 }
 
 export interface CreateDTO<T> {
@@ -47,17 +55,5 @@ export interface CreateDTO<T> {
 }
 
 export type UpdateDTO<T> = Partial<T>;
-
-export type ReportFilterParams = {
-  dateFrom?: string;
-  dateTo?: string;
-  cinemaId?: string;
-  minRevenue?: number;
-};
-
-export interface AggregationParams {
-  groupBy: string;
-  havingThreshold?: number;
-}
 
 export type ReportRow = Record<string, string | number | boolean | null>;

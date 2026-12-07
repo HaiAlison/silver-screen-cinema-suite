@@ -136,20 +136,24 @@ interface InterceptorHandler {
   rejected: (error: unknown) => Promise<never>;
 }
 
+/** The ApiError-shaping interceptor: registered last, after the auth (token refresh) one. */
+function responseErrorHandler(): InterceptorHandler {
+  const { handlers } = axiosInstance.interceptors.response as unknown as {
+    handlers: InterceptorHandler[];
+  };
+  return handlers[handlers.length - 1]!;
+}
+
 describe("Response interceptors", () => {
   it("converts 204 empty string response data to undefined", () => {
-    const handler = (
-      axiosInstance.interceptors.response as unknown as { handlers: InterceptorHandler[] }
-    ).handlers[0];
+    const handler = responseErrorHandler();
     const response = { status: 204, data: "" } as AxiosResponse;
     const transformed = handler.fulfilled(response);
     expect(transformed.data).toBeUndefined();
   });
 
   it("transforms 4xx/5xx Axios errors with message and code into ApiError", async () => {
-    const handler = (
-      axiosInstance.interceptors.response as unknown as { handlers: InterceptorHandler[] }
-    ).handlers[0];
+    const handler = responseErrorHandler();
     const axiosError = {
       isAxiosError: true,
       response: {
@@ -168,9 +172,7 @@ describe("Response interceptors", () => {
   });
 
   it("handles timeout error and transforms to ApiError with status 408", async () => {
-    const handler = (
-      axiosInstance.interceptors.response as unknown as { handlers: InterceptorHandler[] }
-    ).handlers[0];
+    const handler = responseErrorHandler();
     const timeoutError = {
       isAxiosError: true,
       code: "ECONNABORTED",
@@ -185,9 +187,7 @@ describe("Response interceptors", () => {
   });
 
   it("handles network error without response as status 0 ApiError", async () => {
-    const handler = (
-      axiosInstance.interceptors.response as unknown as { handlers: InterceptorHandler[] }
-    ).handlers[0];
+    const handler = responseErrorHandler();
     const networkError = {
       isAxiosError: true,
       message: "Network Error",

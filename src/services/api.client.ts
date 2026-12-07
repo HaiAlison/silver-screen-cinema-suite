@@ -1,6 +1,6 @@
 import axios, { type AxiosError, type AxiosInstance, type AxiosResponse } from "axios";
+import { withAuth } from "@/services/api";
 import type { ApiErrorBody, PaginatedResponse } from "@/types/common.types";
-
 
 export class ApiError extends Error implements ApiErrorBody {
   readonly status: number;
@@ -26,6 +26,9 @@ export const axiosInstance: AxiosInstance = axios.create({
   },
   withCredentials: true,
 });
+
+// Must come before the error-shaping interceptor below: the token refresh needs the raw 401.
+withAuth(axiosInstance);
 
 // Response Interceptor: Transforms responses and errors to match ApiError contract
 axiosInstance.interceptors.response.use(
@@ -190,29 +193,7 @@ export function normalizePage<T>(
 export type PaginatedResponseLike<T> =
   | T[]
   | {
-    results: T[];
-    offset?: number;
-    limit?: number;
-    totalItems?: number;
-    totalPages?: number;
-    page?: number;
-    pageSize?: number;
-    total?: number;
-  }
-  | {
-    data: T[];
-    page?: number;
-    pageSize?: number;
-    total?: number;
-    totalPages?: number;
-    offset?: number;
-    limit?: number;
-    totalItems?: number;
-  }
-  | {
-    data: {
-      results?: T[];
-      data?: T[];
+      results: T[];
       offset?: number;
       limit?: number;
       totalItems?: number;
@@ -220,14 +201,36 @@ export type PaginatedResponseLike<T> =
       page?: number;
       pageSize?: number;
       total?: number;
-    };
-    offset?: number;
-    limit?: number;
-    totalItems?: number;
-    totalPages?: number;
-    page?: number;
-    pageSize?: number;
-    total?: number;
-  }
+    }
+  | {
+      data: T[];
+      page?: number;
+      pageSize?: number;
+      total?: number;
+      totalPages?: number;
+      offset?: number;
+      limit?: number;
+      totalItems?: number;
+    }
+  | {
+      data: {
+        results?: T[];
+        data?: T[];
+        offset?: number;
+        limit?: number;
+        totalItems?: number;
+        totalPages?: number;
+        page?: number;
+        pageSize?: number;
+        total?: number;
+      };
+      offset?: number;
+      limit?: number;
+      totalItems?: number;
+      totalPages?: number;
+      page?: number;
+      pageSize?: number;
+      total?: number;
+    }
   | Record<string, unknown>
   | unknown;

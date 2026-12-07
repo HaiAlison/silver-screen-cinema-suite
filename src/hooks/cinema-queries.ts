@@ -10,9 +10,13 @@ import { roomService } from "@/services/room.service";
 import { showtimeService } from "@/services/showtime.service";
 import { userService } from "@/services/user.service";
 import { normalizePage } from "@/services/api.client";
-import type { AggregationParams, FilterParams, ReportFilterParams } from "@/types/common.types";
+import type { FilterParams } from "@/types/common.types";
 import type { Booking } from "@/types/booking.types";
-import type { ReportRow } from "@/types/common.types";
+import type {
+  OccupancyReportParams,
+  RevenueReportParams,
+  SummaryReportParams,
+} from "@/types/report.types";
 import type { BaseCrudService } from "@/services/base-crud.service";
 import type { OptionSource, SelectOption, StaticOptions } from "@/types/form.types";
 
@@ -108,16 +112,16 @@ function resourceLabel(resource: string): string {
   return resource.charAt(0).toUpperCase() + resource.slice(1, -1);
 }
 
+/** Reports run on demand (a button), so each one is a mutation rather than a cached query. */
 export function useReportQueries() {
-  const complexFilter = useMutation({
-    mutationFn: (filters: ReportFilterParams) =>
-      reportService.executeComplexFilterProcedure(filters),
+  const revenue = useMutation({
+    mutationFn: (params: RevenueReportParams) => reportService.revenue(params),
   });
-  const aggregation = useMutation({
-    mutationFn: (params: AggregationParams) => reportService.executeAggregationProcedure(params),
+  const summary = useMutation({
+    mutationFn: (params: SummaryReportParams) => reportService.summary(params),
   });
-  const functionCall = useMutation({
-    mutationFn: (params: Record<string, unknown>) => reportService.callStoredFunction(params),
+  const occupancy = useMutation({
+    mutationFn: (params: OccupancyReportParams) => reportService.occupancy(params),
   });
-  return { complexFilter, aggregation, functionCall };
+  return { revenue, summary, occupancy };
 }

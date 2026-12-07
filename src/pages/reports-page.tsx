@@ -1,304 +1,298 @@
-import { useState } from "react";
-import { Activity, BarChart3, CircleAlert, Code2, Play } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { UseMutationResult } from "@tanstack/react-query";
+import { Activity, BarChart3, Gauge, Play } from "lucide-react";
 
-import { AsyncDataView } from "@/components/common/async-data-view";
+import { FormSelect } from "@/components/common/form-select";
 import { CinemaShell } from "@/components/layout/cinema-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { useReportQueries } from "@/hooks/cinema-queries";
-import type { ReportRow } from "@/types/common.types";
+import { formatDateTimeVi, formatVnd } from "@/lib/booking-format";
+import { lookupSources } from "@/services/lookup.service";
+import type {
+  OccupancyReportRow,
+  ReportFilterParams,
+  ReportGroupBy,
+  RevenueReportRow,
+  SummaryReportRow,
+} from "@/types/report.types";
+
+const GROUP_BY_OPTIONS = [
+  { value: "cinema", label: "Cinema" },
+  { value: "movie", label: "Movie" },
+  { value: "room", label: "Room" },
+  { value: "month", label: "Month" },
+];
+
+interface ReportColumn<T> {
+  key: keyof T & string;
+  label: string;
+  format?: (value: T[keyof T], row: T) => string;
+  align?: "right";
+}
+
+const money = { format: (value: unknown) => formatVnd(value as string), align: "right" } as const;
+const count = { align: "right" } as const;
+
+const REVENUE_COLUMNS: ReportColumn<RevenueReportRow>[] = [
+  { key: "cinema_name", label: "Cinema" },
+  { key: "movie_title", label: "Movie" },
+  { key: "showtimes", label: "Showtimes", ...count },
+  { key: "bookings", label: "Bookings", ...count },
+  { key: "tickets_sold", label: "Tickets", ...count },
+  { key: "ticket_revenue", label: "Tickets revenue", ...money },
+  { key: "combo_revenue", label: "Combos revenue", ...money },
+  { key: "discount_amount", label: "Discounts", ...money },
+  { key: "net_revenue", label: "Net revenue", ...money },
+];
+
+const SUMMARY_COLUMNS: ReportColumn<SummaryReportRow>[] = [
+  { key: "group_label", label: "Group" },
+  { key: "bookings", label: "Bookings", ...count },
+  { key: "tickets_sold", label: "Tickets", ...count },
+  { key: "ticket_revenue", label: "Tickets revenue", ...money },
+  { key: "combo_revenue", label: "Combos revenue", ...money },
+  { key: "discount_amount", label: "Discounts", ...money },
+  { key: "net_revenue", label: "Net revenue", ...money },
+  { key: "avg_booking_value", label: "Avg. booking", ...money },
+];
+
+const OCCUPANCY_COLUMNS: ReportColumn<OccupancyReportRow>[] = [
+  { key: "start_time", label: "Starts", format: (value) => formatDateTimeVi(value as string) },
+  { key: "movie_title", label: "Movie" },
+  { key: "cinema_name", label: "Cinema" },
+  { key: "room_name", label: "Room" },
+  { key: "status", label: "Status" },
+  { key: "seats_sold", label: "Sold", ...count },
+  { key: "total_seats", label: "Capacity", ...count },
+  {
+    key: "occupancy_pct",
+    label: "Occupancy",
+    align: "right",
+    format: (value) => (value === null ? "—" : `${String(value)}%`),
+  },
+  { key: "net_revenue", label: "Net revenue", ...money },
+];
 
 export function ReportsPage() {
   const reports = useReportQueries();
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [cinemaId, setCinemaId] = useState("");
+  const [filters, setFilters] = useState<ReportFilterParams>({});
   const [minRevenue, setMinRevenue] = useState("");
-  const [groupBy, setGroupBy] = useState("cinema");
-  const [havingThreshold, setHavingThreshold] = useState("");
-  const [functionParams, setFunctionParams] = useState(
-    '{\n  "name": "your_function",\n  "arguments": {}\n}',
-  );
+  const [groupBy, setGroupBy] = useState<ReportGroupBy>("cinema");
+  const [minGroupRevenue, setMinGroupRevenue] = useState("");
+  const [maxOccupancy, setMaxOccupancy] = useState("");
 
-  const runComplexFilter = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    reports.complexFilter.mutate({
-      ...(dateFrom ? { dateFrom } : {}),
-      ...(dateTo ? { dateTo } : {}),
-      ...(cinemaId ? { cinemaId } : {}),
-      ...(minRevenue ? { minRevenue: Number(minRevenue) } : {}),
-    });
-  };
-
-  const runAggregation = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    reports.aggregation.mutate({
-      groupBy,
-      ...(havingThreshold ? { havingThreshold: Number(havingThreshold) } : {}),
-    });
-  };
-
-  const runFunction = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    try {
-      const parsed: unknown = JSON.parse(functionParams);
-      if (!isRecord(parsed)) throw new Error("Enter a JSON object of function parameters.");
-      reports.functionCall.mutate(parsed);
-    } catch (error) {
-      reports.functionCall.reset();
-      window.alert(error instanceof Error ? error.message : "Invalid JSON parameters.");
-    }
-  };
+  const setFilter = (key: keyof ReportFilterParams, value: string) =>
+    setFilters((current) => ({ ...current, [key]: value || undefined }));
 
   return (
     <CinemaShell title="Reports" eyebrow="DATA & INSIGHTS">
-      <div className="mb-8">
+      <div className="mb-6">
         <p className="text-sm text-muted-foreground">
-          Run cinema reporting procedures and database functions.
+          Revenue and occupancy reports over confirmed bookings. The filters below apply to every
+          report.
         </p>
       </div>
 
-      <section className="border-y border-border py-6">
-        <div className="mb-5 flex items-start gap-3">
-          <span className="flex size-9 items-center justify-center border border-primary/30 bg-primary/10 text-primary">
-            <BarChart3 className="size-4" />
-          </span>
-          <div>
-            <p className="text-xs font-semibold uppercase text-primary">
-              PROCEDURE · WHERE / HAVING
-            </p>
-            <h2 className="mt-1 text-lg font-semibold">Revenue and performance filter</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Apply a date range, cinema, or minimum revenue threshold.
-            </p>
-          </div>
-        </div>
-        <form onSubmit={runComplexFilter} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="space-y-2">
-            <Label htmlFor="report-date-from">From</Label>
-            <Input
-              id="report-date-from"
-              type="date"
-              value={dateFrom}
-              onChange={(event) => setDateFrom(event.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="report-date-to">To</Label>
-            <Input
-              id="report-date-to"
-              type="date"
-              value={dateTo}
-              onChange={(event) => setDateTo(event.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="report-cinema">Cinema ID</Label>
-            <Input
-              id="report-cinema"
-              value={cinemaId}
-              onChange={(event) => setCinemaId(event.target.value)}
-              placeholder="Optional"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="report-min-revenue">Minimum revenue</Label>
-            <Input
-              id="report-min-revenue"
-              type="number"
-              min="0"
-              value={minRevenue}
-              onChange={(event) => setMinRevenue(event.target.value)}
-              placeholder="Any amount"
-            />
-          </div>
-          <div className="flex items-end">
-            <Button type="submit" className="w-full" disabled={reports.complexFilter.isPending}>
-              <Play className="mr-2 size-4" />
-              {reports.complexFilter.isPending ? "Running…" : "Run query"}
-            </Button>
-          </div>
-        </form>
-        <ReportResult
-          rows={reports.complexFilter.data}
-          isLoading={reports.complexFilter.isPending}
-          error={reports.complexFilter.error}
-          submitted={reports.complexFilter.isSuccess}
-          onRetry={() =>
-            reports.complexFilter.mutate({
-              ...(dateFrom ? { dateFrom } : {}),
-              ...(dateTo ? { dateTo } : {}),
-              ...(cinemaId ? { cinemaId } : {}),
-              ...(minRevenue ? { minRevenue: Number(minRevenue) } : {}),
-            })
-          }
-        />
-      </section>
+      <div className="grid gap-4 border-y border-border py-5 sm:grid-cols-3">
+        <Field id="report-date-from" label="From">
+          <Input
+            id="report-date-from"
+            type="date"
+            value={filters.date_from ?? ""}
+            onChange={(event) => setFilter("date_from", event.target.value)}
+          />
+        </Field>
+        <Field id="report-date-to" label="To">
+          <Input
+            id="report-date-to"
+            type="date"
+            value={filters.date_to ?? ""}
+            onChange={(event) => setFilter("date_to", event.target.value)}
+          />
+        </Field>
+        <Field id="report-cinema" label="Cinema">
+          <FormSelect
+            id="report-cinema"
+            value={filters.cinema_id ?? ""}
+            onChange={(value) => setFilter("cinema_id", value)}
+            source={lookupSources.cinemas}
+            placeholder="All cinemas"
+            clearable
+          />
+        </Field>
+      </div>
 
-      <section className="border-b border-border py-6">
-        <div className="mb-5 flex items-start gap-3">
-          <span className="flex size-9 items-center justify-center border border-chart-2/30 bg-chart-2/10 text-chart-2">
-            <Activity className="size-4" />
-          </span>
-          <div>
-            <p className="text-xs font-semibold uppercase text-chart-2">PROCEDURE · AGGREGATION</p>
-            <h2 className="mt-1 text-lg font-semibold">Grouped results</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Choose a grouping and an optional HAVING threshold.
-            </p>
-          </div>
-        </div>
-        <form onSubmit={runAggregation} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="space-y-2">
-            <Label>Group results by</Label>
-            <Select value={groupBy} onValueChange={setGroupBy}>
-              <SelectTrigger aria-label="Group results by">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="cinema">Cinema</SelectItem>
-                <SelectItem value="movie">Movie</SelectItem>
-                <SelectItem value="month">Month</SelectItem>
-                <SelectItem value="room">Room</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="aggregation-threshold">Minimum aggregate</Label>
-            <Input
-              id="aggregation-threshold"
-              type="number"
-              min="0"
-              value={havingThreshold}
-              onChange={(event) => setHavingThreshold(event.target.value)}
-              placeholder="No minimum"
-            />
-          </div>
-          <div className="flex items-end">
-            <Button
-              type="submit"
-              variant="secondary"
-              className="w-full"
-              disabled={reports.aggregation.isPending}
-            >
-              <Play className="mr-2 size-4" />
-              {reports.aggregation.isPending ? "Running…" : "Run aggregation"}
-            </Button>
-          </div>
-        </form>
-        <ReportResult
-          rows={reports.aggregation.data}
-          isLoading={reports.aggregation.isPending}
-          error={reports.aggregation.error}
-          submitted={reports.aggregation.isSuccess}
-          onRetry={() =>
-            reports.aggregation.mutate({
-              groupBy,
-              ...(havingThreshold ? { havingThreshold: Number(havingThreshold) } : {}),
-            })
-          }
-        />
-      </section>
+      <ReportSection
+        icon={<BarChart3 className="size-4" />}
+        eyebrow="WHERE · GROUP BY · HAVING"
+        title="Revenue by cinema and movie"
+        description="By booking date. Keep only pairs whose net revenue reaches a minimum."
+        mutation={reports.revenue}
+        run={() => reports.revenue.mutate({ ...filters, min_revenue: toNumber(minRevenue) })}
+        columns={REVENUE_COLUMNS}
+      >
+        <Field id="report-min-revenue" label="Minimum net revenue (VND)">
+          <Input
+            id="report-min-revenue"
+            type="number"
+            min="0"
+            value={minRevenue}
+            onChange={(event) => setMinRevenue(event.target.value)}
+            placeholder="Any amount"
+          />
+        </Field>
+      </ReportSection>
 
-      <section className="border-b border-border py-6">
-        <div className="mb-5 flex items-start gap-3">
-          <span className="flex size-9 items-center justify-center border border-chart-4/30 bg-chart-4/10 text-chart-4">
-            <Code2 className="size-4" />
-          </span>
-          <div>
-            <p className="text-xs font-semibold uppercase text-chart-4">
-              FUNCTION · CUSTOM PARAMETERS
-            </p>
-            <h2 className="mt-1 text-lg font-semibold">Function runner</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Pass function arguments as a JSON object.
-            </p>
-          </div>
-        </div>
-        <form onSubmit={runFunction} className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">
-          <div className="space-y-2">
-            <Label htmlFor="function-params">Function parameters</Label>
-            <Textarea
-              id="function-params"
-              className="min-h-28 font-mono text-xs"
-              value={functionParams}
-              onChange={(event) => setFunctionParams(event.target.value)}
-            />
-          </div>
-          <Button type="submit" className="lg:min-w-40" disabled={reports.functionCall.isPending}>
-            <Play className="mr-2 size-4" />
-            {reports.functionCall.isPending ? "Executing…" : "Call function"}
-          </Button>
-        </form>
-        <div aria-live="polite" className="mt-4">
-          {reports.functionCall.isPending && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="size-2 animate-pulse rounded-full bg-chart-2" />
-              Executing function…
-            </div>
-          )}
-          {reports.functionCall.error && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 border border-destructive/30 bg-destructive/5 p-4"
-            >
-              <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-              <div>
-                <p className="text-sm font-medium">Function call failed</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {reports.functionCall.error.message}
-                </p>
-                <Button
-                  variant="link"
-                  className="mt-1 h-auto p-0"
-                  onClick={() => {
-                    const value: unknown = JSON.parse(functionParams);
-                    if (isRecord(value)) reports.functionCall.mutate(value);
-                  }}
-                >
-                  Retry
-                </Button>
-              </div>
-            </div>
-          )}
-          {reports.functionCall.isSuccess && (
-            <div className="border border-chart-2/30 bg-chart-2/5 p-4">
-              <p className="mb-2 text-xs font-semibold uppercase text-chart-2">Function result</p>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">
-                {formatResult(reports.functionCall.data?.result)}
-              </pre>
-            </div>
-          )}
-        </div>
-      </section>
+      <ReportSection
+        icon={<Activity className="size-4" />}
+        eyebrow="AGGREGATION"
+        title="Revenue summary"
+        description="Totals and average booking value per cinema, movie, room or month."
+        mutation={reports.summary}
+        run={() =>
+          reports.summary.mutate({
+            ...filters,
+            group_by: groupBy,
+            min_revenue: toNumber(minGroupRevenue),
+          })
+        }
+        columns={SUMMARY_COLUMNS}
+      >
+        <Field id="report-group-by" label="Group by">
+          <FormSelect
+            id="report-group-by"
+            value={groupBy}
+            onChange={(value) => setGroupBy(value as ReportGroupBy)}
+            options={GROUP_BY_OPTIONS}
+          />
+        </Field>
+        <Field id="report-min-group-revenue" label="Minimum net revenue (VND)">
+          <Input
+            id="report-min-group-revenue"
+            type="number"
+            min="0"
+            value={minGroupRevenue}
+            onChange={(event) => setMinGroupRevenue(event.target.value)}
+            placeholder="Any amount"
+          />
+        </Field>
+      </ReportSection>
+
+      <ReportSection
+        icon={<Gauge className="size-4" />}
+        eyebrow="OCCUPANCY"
+        title="Showtime occupancy"
+        description="By showtime date. Seats sold against room capacity, newest first."
+        mutation={reports.occupancy}
+        run={() => reports.occupancy.mutate({ ...filters, max_occupancy: toNumber(maxOccupancy) })}
+        columns={OCCUPANCY_COLUMNS}
+      >
+        <Field id="report-max-occupancy" label="Maximum occupancy (%)">
+          <Input
+            id="report-max-occupancy"
+            type="number"
+            min="0"
+            max="100"
+            value={maxOccupancy}
+            onChange={(event) => setMaxOccupancy(event.target.value)}
+            placeholder="Any"
+          />
+        </Field>
+      </ReportSection>
     </CinemaShell>
   );
 }
 
-function ReportResult({
+function toNumber(value: string): number | undefined {
+  return value === "" ? undefined : Number(value);
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+/** One report: its own fields, a run button and the result table. */
+function ReportSection<T extends object, P>({
+  icon,
+  eyebrow,
+  title,
+  description,
+  mutation,
+  run,
+  columns,
+  children,
+}: {
+  icon: ReactNode;
+  eyebrow: string;
+  title: string;
+  description: string;
+  mutation: UseMutationResult<T[], Error, P>;
+  run: () => void;
+  columns: ReportColumn<T>[];
+  children: ReactNode;
+}) {
+  return (
+    <section className="border-b border-border py-6">
+      <div className="mb-5 flex items-start gap-3">
+        <span className="flex size-9 items-center justify-center border border-primary/30 bg-primary/10 text-primary">
+          {icon}
+        </span>
+        <div>
+          <p className="text-xs font-semibold uppercase text-primary">{eyebrow}</p>
+          <h2 className="mt-1 text-lg font-semibold">{title}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          run();
+        }}
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {children}
+        <div className="flex items-end">
+          <Button type="submit" className="w-full" disabled={mutation.isPending}>
+            <Play className="mr-2 size-4" />
+            {mutation.isPending ? "Running…" : "Run report"}
+          </Button>
+        </div>
+      </form>
+      <ReportResult
+        rows={mutation.data}
+        isLoading={mutation.isPending}
+        error={mutation.error}
+        submitted={mutation.isSuccess}
+        onRetry={run}
+        columns={columns}
+      />
+    </section>
+  );
+}
+
+function ReportResult<T extends object>({
   rows,
   isLoading,
   error,
   submitted,
   onRetry,
+  columns,
 }: {
-  rows: ReportRow[] | undefined;
+  rows: T[] | undefined;
   isLoading: boolean;
   error: Error | null;
   submitted: boolean;
   onRetry: () => void;
+  columns: ReportColumn<T>[];
 }) {
   if (!submitted && !isLoading && !error) return null;
-  const columns = rows?.length ? Object.keys(rows[0] ?? {}) : [];
   return (
     <div className="mt-5" aria-live="polite">
       {isLoading && (
@@ -333,8 +327,11 @@ function ReportResult({
             <thead>
               <tr className="border-y border-border text-xs uppercase text-muted-foreground">
                 {columns.map((column) => (
-                  <th key={column} className="px-3 py-3 font-medium">
-                    {column}
+                  <th
+                    key={column.key}
+                    className={`px-3 py-3 font-medium ${column.align === "right" ? "text-right" : ""}`}
+                  >
+                    {column.label}
                   </th>
                 ))}
               </tr>
@@ -342,11 +339,21 @@ function ReportResult({
             <tbody>
               {rows.map((row, index) => (
                 <tr key={index} className="border-b border-border last:border-0">
-                  {columns.map((column) => (
-                    <td key={column} className="px-3 py-3 text-sm">
-                      {String(row[column] ?? "—")}
-                    </td>
-                  ))}
+                  {columns.map((column) => {
+                    const value = row[column.key];
+                    return (
+                      <td
+                        key={column.key}
+                        className={`px-3 py-3 text-sm ${column.align === "right" ? "text-right tabular-nums" : ""}`}
+                      >
+                        {column.format
+                          ? column.format(value, row)
+                          : value === null || value === undefined
+                            ? "—"
+                            : String(value)}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -355,17 +362,4 @@ function ReportResult({
       )}
     </div>
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function formatResult(value: unknown): string {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2) ?? "No result returned";
-  } catch {
-    return "Result could not be displayed";
-  }
 }
