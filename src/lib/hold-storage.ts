@@ -13,7 +13,6 @@ export interface StoredHold {
   bookingCode: string;
   deadline: number;
   seatIds: string[];
-  attachedComboIds: string[];
   comboQuantities: Record<string, number>;
   step: StoredHoldStep;
 }

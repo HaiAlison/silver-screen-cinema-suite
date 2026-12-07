@@ -1,4 +1,5 @@
 import { apiClient, normalizePage } from "@/services/api.client";
+import { bookingService } from "@/services/booking.service";
 import { showtimeService } from "@/services/showtime.service";
 import type { Booking } from "@/types/booking.types";
 import type {
@@ -9,8 +10,11 @@ import type {
   CreatePaymentRequest,
   CreatePaymentResponse,
   CustomerAccount,
+  AvailablePromotion,
   CheckoutInput,
   CheckoutResult,
+  ComboSelection,
+  PrepareCheckoutResult,
   HoldSeatsInput,
   ShowtimeSeatMap,
 } from "@/types/booking-flow.types";
@@ -129,19 +133,92 @@ export const bookingFlowService = {
     return this.deleteBooking(bookingId);
   },
 
+  async reloadBooking(booking: Booking): Promise<Booking> {
+    return (await this.findBookingByCode(booking.booking_code)) ?? booking;
+  },
+
   /**
-   * Adds the F&B combos to the held booking (BOOKING_COMBO always hangs off a booking, 3.7),
-   * reloads it so the amount paid is the database-derived `final_amount` (3.8), then pays.
-   * Skips combos that were already attached by an earlier, failed payment attempt.
+   * Makes the booking's BOOKING_COMBO rows match the selection (3.7). Reads what is on the
+   * booking now, so it is safe to repeat after a refresh or a failed attempt. A changed
+   * quantity is removed and re-added because adding to an existing combo sums quantities.
+   * Returns whether anything changed.
    */
-  async checkout(input: CheckoutInput): Promise<CheckoutResult> {
-    const attached = new Set(input.attachedComboIds);
-    for (const item of input.combos) {
-      if (item.quantity <= 0 || attached.has(item.comboId)) continue;
-      await this.addCombo(input.booking.id, item.comboId, item.quantity);
-      attached.add(item.comboId);
+  async syncCombos(bookingId: string, selection: ComboSelection[]): Promise<boolean> {
+    const detail = await bookingService.getDetails(bookingId);
+    const current = new Map(detail.combos.map((line) => [line.combo_id, line.quantity]));
+    const wanted = new Map(
+      selection.filter((item) => item.quantity > 0).map((item) => [item.comboId, item.quantity]),
+    );
+    let changed = false;
+    for (const comboId of new Set([...current.keys(), ...wanted.keys()])) {
+      const have = current.get(comboId) ?? 0;
+      const want = wanted.get(comboId) ?? 0;
+      if (have === want) continue;
+      if (have > 0) {
+        await apiClient.delete(
+          `/bookings/${encodeURIComponent(bookingId)}/combos/${encodeURIComponent(comboId)}`,
+        );
+      }
+      if (want > 0) await this.addCombo(bookingId, comboId, want);
+      changed = true;
     }
-    const priced = (await this.findBookingByCode(input.booking.booking_code)) ?? input.booking;
+    return changed;
+  },
+
+  listPromotions(bookingId: string): Promise<AvailablePromotion[]> {
+    return apiClient.get<AvailablePromotion[]>("/promotions/available", {
+      booking_id: bookingId,
+    });
+  },
+
+  /**
+   * Attaches a promotion through sp_update_booking: the database checks validity, usage
+   * limits, per-customer limit and minimum order, then sets discount_amount to the cap of
+   * fn_calc_promotion_max_discount for the current totals (3.6).
+   */
+  async applyPromotion(booking: Booking, promotionId: string): Promise<Booking> {
+    await apiClient.patch(`/bookings/${encodeURIComponent(booking.id)}`, {
+      promotion_id: promotionId,
+    });
+    return this.reloadBooking(booking);
+  },
+
+  async removePromotion(booking: Booking): Promise<Booking> {
+    await apiClient.patch(`/bookings/${encodeURIComponent(booking.id)}`, {
+      clear_promotion: true,
+    });
+    return this.reloadBooking(booking);
+  },
+
+  /**
+   * Before the payment step: puts the selected combos on the booking, then re-applies an
+   * attached promotion because its discount was computed from the old totals. If the
+   * promotion no longer fits (e.g. below the minimum order), it is removed and reported.
+   */
+  async prepareCheckout(
+    booking: Booking,
+    selection: ComboSelection[],
+  ): Promise<PrepareCheckoutResult> {
+    const changed = await this.syncCombos(booking.id, selection);
+    let promotionDropped: string | null = null;
+    if (changed && booking.promotion_id) {
+      try {
+        await apiClient.patch(`/bookings/${encodeURIComponent(booking.id)}`, {
+          promotion_id: booking.promotion_id,
+        });
+      } catch (error) {
+        await apiClient.patch(`/bookings/${encodeURIComponent(booking.id)}`, {
+          clear_promotion: true,
+        });
+        promotionDropped = (error as Error).message;
+      }
+    }
+    return { booking: await this.reloadBooking(booking), promotionDropped };
+  },
+
+  /** Pays the database-derived `final_amount` (3.8) of the held booking. */
+  async checkout(input: CheckoutInput): Promise<CheckoutResult> {
+    const priced = await this.reloadBooking(input.booking);
     try {
       await this.pay(priced.id, {
         method: input.method,
@@ -149,19 +226,17 @@ export const bookingFlowService = {
         status: "success",
       });
     } catch (error) {
-      throw new CheckoutError((error as Error).message, priced, [...attached]);
+      throw new CheckoutError((error as Error).message, priced);
     }
-    const paid = (await this.findBookingByCode(priced.booking_code)) ?? priced;
-    return { booking: paid };
+    return { booking: await this.reloadBooking(priced) };
   },
 };
 
-/** Payment failed after combos were attached: carries what is already on the booking. */
+/** Payment failed: carries the booking as the database priced it. */
 export class CheckoutError extends Error {
   constructor(
     message: string,
     readonly booking: Booking,
-    readonly attachedComboIds: string[],
   ) {
     super(message);
     this.name = "CheckoutError";

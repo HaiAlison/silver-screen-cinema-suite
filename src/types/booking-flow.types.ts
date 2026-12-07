@@ -159,12 +159,47 @@ export interface HoldSeatsInput {
 }
 
 export interface CheckoutInput {
-  /** The held (pending) booking. */
+  /** The held (pending) booking; combos and promotion are already on it. */
   booking: Booking;
-  combos: Array<{ comboId: string; quantity: number }>;
-  /** Combos already attached to the booking by an earlier attempt. */
-  attachedComboIds: string[];
   method: PaymentMethod;
+}
+
+export interface ComboSelection {
+  comboId: string;
+  quantity: number;
+}
+
+export interface PrepareCheckoutResult {
+  booking: Booking;
+  /** Set when the applied promotion no longer fits the new order and was removed. */
+  promotionDropped: string | null;
+}
+
+export type PromotionDiscountType = "percentage" | "fixed_amount" | "free_combo" | (string & {});
+
+/** `GET /promotions/available?booking_id=` item. */
+export interface AvailablePromotion {
+  id: string;
+  code: string | null;
+  name: string;
+  discount_type: PromotionDiscountType;
+  min_order_value: string;
+  start_time: string;
+  end_time: string;
+  usage_limit: number | null;
+  used_count: number;
+  per_user_limit: number | null;
+  percentage: string | null;
+  max_discount: string | null;
+  fixed_discount: string | null;
+  free_quantity: number | null;
+  free_combos: Array<{ id: string; name: string; unit_price: string }>;
+  user_uses: number | null;
+  /** fn_calc_promotion_max_discount for this booking's current totals. */
+  estimated_discount: string | null;
+  is_applied: boolean;
+  eligible: boolean | null;
+  ineligible_reason: string | null;
 }
 
 export interface CheckoutResult {

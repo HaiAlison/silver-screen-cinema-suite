@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cinemaQueryKeys } from "@/hooks/cinema-queries";
 import { bookingFlowService } from "@/services/booking-flow.service";
 import { bookingService } from "@/services/booking.service";
-import type { CatalogMovie, CheckoutInput, HoldSeatsInput } from "@/types/booking-flow.types";
+import type { Booking } from "@/types/booking.types";
+import type {
+  CatalogMovie,
+  CheckoutInput,
+  ComboSelection,
+  HoldSeatsInput,
+} from "@/types/booking-flow.types";
 
 export const bookingFlowKeys = {
   all: [...cinemaQueryKeys.all, "booking-flow"] as const,
@@ -13,6 +19,7 @@ export const bookingFlowKeys = {
   seats: (id: string) => [...bookingFlowKeys.all, "showtime", id, "seats"] as const,
   combos: () => [...bookingFlowKeys.all, "combos"] as const,
   customers: (search: string) => [...bookingFlowKeys.all, "customers", search] as const,
+  promotions: (bookingId: string) => [...bookingFlowKeys.all, "promotions", bookingId] as const,
   booking: (id: string) => [...cinemaQueryKeys.entities("bookings"), "detail", id] as const,
 };
 
@@ -89,5 +96,36 @@ export function useCheckout(showtimeId: string) {
       void queryClient.invalidateQueries({ queryKey: cinemaQueryKeys.entities("bookings") });
       void queryClient.invalidateQueries({ queryKey: cinemaQueryKeys.recentBookings() });
     },
+  });
+}
+
+/** Running promotions with the estimated discount for this held booking. */
+export function useAvailablePromotions(booking: Booking | null) {
+  return useQuery({
+    // Totals in the key: the estimate and eligibility change when the order changes.
+    queryKey: [
+      ...bookingFlowKeys.promotions(booking?.id ?? ""),
+      booking?.ticket_total,
+      booking?.combo_total,
+      booking?.promotion_id,
+    ],
+    queryFn: () => bookingFlowService.listPromotions(booking?.id as string),
+    enabled: Boolean(booking),
+  });
+}
+
+export function usePrepareCheckout() {
+  return useMutation({
+    mutationFn: ({ booking, selection }: { booking: Booking; selection: ComboSelection[] }) =>
+      bookingFlowService.prepareCheckout(booking, selection),
+  });
+}
+
+export function useApplyPromotion() {
+  return useMutation({
+    mutationFn: ({ booking, promotionId }: { booking: Booking; promotionId: string | null }) =>
+      promotionId
+        ? bookingFlowService.applyPromotion(booking, promotionId)
+        : bookingFlowService.removePromotion(booking),
   });
 }

@@ -9,6 +9,7 @@ import {
   Search,
   ShieldAlert,
   Ticket,
+  TicketPercent,
   Timer,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,8 +24,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useCatalogCombos,
+  useApplyPromotion,
+  useAvailablePromotions,
   useCheckout,
   useCustomerSearch,
+  usePrepareCheckout,
   useHoldSeats,
   useReleaseHold,
   useShowtimeSeats,
@@ -43,6 +47,7 @@ import { authService } from "@/services/auth.service";
 import { CheckoutError, bookingFlowService } from "@/services/booking-flow.service";
 import type { Booking } from "@/types/booking.types";
 import type {
+  AvailablePromotion,
   CatalogCombo,
   CustomerAccount,
   PaymentMethod,
@@ -58,8 +63,6 @@ interface SeatHold {
   booking: Booking;
   /** Hold deadline: the server's expire_at, never later than HOLD_MINUTES after we got it. */
   deadline: number;
-  /** Combos already attached by an earlier payment attempt (BOOKING_COMBO PK is booking+combo). */
-  attachedComboIds: string[];
 }
 
 const steps: Array<{ value: Exclude<Step, "done">; label: string }> = [
@@ -153,7 +156,7 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
           stored.seatIds.map((id) => byId.get(id)).filter((seat): seat is ShowtimeSeat => !!seat),
         );
         setComboQuantities(stored.comboQuantities);
-        setHold({ booking, deadline, attachedComboIds: stored.attachedComboIds });
+        setHold({ booking, deadline });
         setStep(stored.step);
         toast.success(`Đã khôi phục đơn ${booking.booking_code} đang giữ ghế.`);
       } catch {
@@ -174,7 +177,6 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
       bookingCode: hold.booking.booking_code,
       deadline: hold.deadline,
       seatIds: selectedSeats.map((seat) => seat.id),
-      attachedComboIds: hold.attachedComboIds,
       comboQuantities,
       step,
     });
@@ -237,7 +239,6 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
         deadline: Number.isFinite(serverDeadline)
           ? Math.min(serverDeadline, localDeadline)
           : localDeadline,
-        attachedComboIds: [],
       });
       setStep("combos");
       toast.success(`Đã giữ ${selectedSeats.length} ghế trong ${HOLD_MINUTES} phút.`);
@@ -269,6 +270,30 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
     },
     [releaseHoldAsync, refetchSeats, showtimeId],
   );
+
+  const prepareCheckout = usePrepareCheckout();
+
+  /** Puts the chosen combos on the held booking (and re-prices its promotion) before paying. */
+  const goToCheckout = async () => {
+    const current = holdRef.current;
+    if (!current) return;
+    try {
+      const result = await prepareCheckout.mutateAsync({
+        booking: current.booking,
+        selection: Object.entries(comboQuantities).map(([comboId, quantity]) => ({
+          comboId,
+          quantity,
+        })),
+      });
+      setHold({ ...current, booking: result.booking });
+      if (result.promotionDropped) {
+        toast.warning(`Đã gỡ khuyến mãi vì đơn không còn đủ điều kiện: ${result.promotionDropped}`);
+      }
+      setStep("checkout");
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
 
   const selectedCombos = useMemo(
     () =>
@@ -396,7 +421,6 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
             <CheckoutStep
               showtimeId={showtimeId}
               hold={hold}
-              combos={selectedCombos}
               onHoldChange={setHold}
               onBack={() => setStep("combos")}
               onConfirmed={(booking) => {
@@ -416,6 +440,7 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
           ticketTotal={ticketTotal}
           comboTotal={comboTotal}
           hold={hold}
+          priced={step === "checkout" && hold ? hold.booking : null}
           onHoldExpired={() => void dropHold("expired")}
           action={
             unavailable ? null : step === "seats" ? (
@@ -429,7 +454,12 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
                 >
                   Chọn lại ghế
                 </Button>
-                <Button className="flex-1" onClick={() => setStep("checkout")}>
+                <Button
+                  className="flex-1"
+                  disabled={prepareCheckout.isPending}
+                  onClick={() => void goToCheckout()}
+                >
+                  {prepareCheckout.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
                   Tiếp tục
                 </Button>
               </div>
@@ -573,14 +603,12 @@ function ComboStep({
 function CheckoutStep({
   showtimeId,
   hold,
-  combos,
   onHoldChange,
   onBack,
   onConfirmed,
 }: {
   showtimeId: string;
   hold: SeatHold;
-  combos: Array<{ combo: CatalogCombo; quantity: number }>;
   onHoldChange: (hold: SeatHold) => void;
   onBack: () => void;
   onConfirmed: (booking: Booking) => void;
@@ -594,15 +622,13 @@ function CheckoutStep({
     try {
       const result = await checkout.mutateAsync({
         booking: hold.booking,
-        combos: combos.map((item) => ({ comboId: item.combo.id, quantity: item.quantity })),
-        attachedComboIds: hold.attachedComboIds,
         method,
       });
       toast.success(`Đặt vé thành công · ${result.booking.booking_code}`);
       onConfirmed(result.booking);
     } catch (error) {
       if (error instanceof CheckoutError) {
-        onHoldChange({ ...hold, booking: error.booking, attachedComboIds: error.attachedComboIds });
+        onHoldChange({ ...hold, booking: error.booking });
       }
       setFailure((error as Error).message);
       toast.error((error as Error).message);
@@ -611,6 +637,12 @@ function CheckoutStep({
 
   return (
     <section className="space-y-6">
+      <PromotionPicker
+        booking={hold.booking}
+        disabled={checkout.isPending}
+        onBookingChange={(booking) => onHoldChange({ ...hold, booking })}
+      />
+
       <div className="rounded-md border border-border p-5">
         <h2 className="font-semibold">Phương thức thanh toán</h2>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup">
@@ -652,6 +684,177 @@ function CheckoutStep({
         </Button>
       </div>
     </section>
+  );
+}
+
+function describePromotion(promo: AvailablePromotion): string {
+  if (promo.discount_type === "percentage") {
+    const cap = promo.max_discount ? `, tối đa ${formatVnd(promo.max_discount)}` : "";
+    return `Giảm ${Number(promo.percentage)}%${cap}`;
+  }
+  if (promo.discount_type === "fixed_amount") return `Giảm ${formatVnd(promo.fixed_discount)}`;
+  if (promo.discount_type === "free_combo") {
+    const names = promo.free_combos.map((combo) => combo.name).join(", ");
+    return `Tặng ${promo.free_quantity ?? 1} combo${names ? `: ${names}` : ""}`;
+  }
+  return promo.name;
+}
+
+/**
+ * Promotion step (báo cáo 3.6). The list and estimates come from the database; applying goes
+ * through sp_update_booking, which re-checks everything and sets the real discount.
+ */
+function PromotionPicker({
+  booking,
+  disabled,
+  onBookingChange,
+}: {
+  booking: Booking;
+  disabled: boolean;
+  onBookingChange: (booking: Booking) => void;
+}) {
+  const promotions = useAvailablePromotions(booking);
+  const apply = useApplyPromotion();
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const busy = disabled || apply.isPending;
+
+  const run = async (promotionId: string | null) => {
+    setCodeError(null);
+    try {
+      const updated = await apply.mutateAsync({ booking, promotionId });
+      onBookingChange(updated);
+      if (promotionId) {
+        toast.success(`Đã áp dụng khuyến mãi, giảm ${formatVnd(updated.discount_amount)}.`);
+        setCode("");
+      } else {
+        toast.success("Đã gỡ khuyến mãi.");
+      }
+    } catch (error) {
+      const message = (error as Error).message;
+      if (promotionId) setCodeError(message);
+      toast.error(message);
+    }
+  };
+
+  const applyCode = () => {
+    const wanted = code.trim().toUpperCase();
+    if (!wanted) return;
+    const match = promotions.data?.find((promo) => promo.code?.toUpperCase() === wanted);
+    if (!match) {
+      setCodeError(`Mã "${wanted}" không tồn tại hoặc đã hết hiệu lực.`);
+      return;
+    }
+    void run(match.id);
+  };
+
+  const sorted = useMemo(
+    () =>
+      [...(promotions.data ?? [])].sort(
+        (a, b) =>
+          Number(b.is_applied) - Number(a.is_applied) ||
+          Number(Boolean(b.eligible)) - Number(Boolean(a.eligible)) ||
+          Number(b.estimated_discount ?? 0) - Number(a.estimated_discount ?? 0),
+      ),
+    [promotions.data],
+  );
+
+  return (
+    <div className="rounded-md border border-border p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <TicketPercent className="size-4" />
+          Khuyến mãi
+        </h2>
+        {booking.promotion_id && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(null)}>
+            Gỡ mã
+          </Button>
+        )}
+      </div>
+
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyCode();
+        }}
+      >
+        <Input
+          value={code}
+          onChange={(event) => {
+            setCode(event.target.value);
+            setCodeError(null);
+          }}
+          placeholder="Nhập mã khuyến mãi"
+          aria-label="Mã khuyến mãi"
+          className="font-mono uppercase"
+        />
+        <Button type="submit" variant="outline" disabled={busy || !code.trim()}>
+          Áp dụng
+        </Button>
+      </form>
+      {codeError && <p className="mt-2 text-sm text-destructive">{codeError}</p>}
+
+      <p className="mt-4 text-xs text-muted-foreground">
+        Mỗi đơn dùng một mã. Số tiền giảm do hệ thống tính theo tổng vé và combo hiện tại.
+      </p>
+      {promotions.isLoading ? (
+        <div className="mt-3 space-y-2">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : promotions.error ? (
+        <p className="mt-3 text-sm text-destructive">{promotions.error.message}</p>
+      ) : sorted.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">Hiện không có chương trình nào.</p>
+      ) : (
+        <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
+          {sorted.map((promo) => {
+            const usable = promo.is_applied || promo.eligible;
+            return (
+              <li
+                key={promo.id}
+                className={cn(
+                  "flex items-center gap-3 rounded-md border p-3 text-sm",
+                  promo.is_applied ? "border-primary bg-primary/5" : "border-border",
+                  !usable && "opacity-60",
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{promo.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {promo.code && <span className="mr-1 font-mono">{promo.code} ·</span>}
+                    {describePromotion(promo)}
+                  </p>
+                  {promo.ineligible_reason ? (
+                    <p className="mt-0.5 text-xs text-amber-400">{promo.ineligible_reason}</p>
+                  ) : (
+                    Number(promo.estimated_discount) > 0 && (
+                      <p className="mt-0.5 text-xs text-emerald-400">
+                        Giảm {formatVnd(promo.estimated_discount)} cho đơn này
+                      </p>
+                    )
+                  )}
+                </div>
+                {promo.is_applied ? (
+                  <span className="shrink-0 text-xs font-semibold text-primary">Đang áp dụng</span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !usable}
+                    onClick={() => void run(promo.id)}
+                  >
+                    {booking.promotion_id ? "Đổi" : "Áp dụng"}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -811,6 +1014,7 @@ function OrderSummary({
   ticketTotal,
   comboTotal,
   hold,
+  priced,
   onHoldExpired,
   action,
 }: {
@@ -820,6 +1024,8 @@ function OrderSummary({
   ticketTotal: number;
   comboTotal: number;
   hold: SeatHold | null;
+  /** At the payment step: the booking as the database priced it (combos, promotion, points). */
+  priced: Booking | null;
   onHoldExpired: () => void;
   action: ReactNode;
 }) {
@@ -883,10 +1089,29 @@ function OrderSummary({
         ))}
         {hold && <SummaryRow label="Mã đơn" value={hold.booking.booking_code} />}
       </dl>
+      {priced && (
+        <dl className="space-y-1.5 border-t border-border pt-4 text-sm">
+          <SummaryRow
+            label="Tổng vé + combo"
+            value={formatVnd(Number(priced.ticket_total) + Number(priced.combo_total))}
+          />
+          {Number(priced.discount_amount) > 0 && (
+            <div className="flex justify-between gap-4 text-emerald-400">
+              <dt>Khuyến mãi{priced.promotion_code ? ` (${priced.promotion_code})` : ""}</dt>
+              <dd className="text-right font-medium">−{formatVnd(priced.discount_amount)}</dd>
+            </div>
+          )}
+          {priced.points_used > 0 && (
+            <SummaryRow label="Điểm đã dùng" value={`${priced.points_used} điểm`} />
+          )}
+        </dl>
+      )}
       <div className="flex items-baseline justify-between border-t border-border pt-4">
-        <span className="text-sm text-muted-foreground">Tạm tính</span>
+        <span className="text-sm text-muted-foreground">
+          {priced ? "Cần thanh toán" : "Tạm tính"}
+        </span>
         <span className="font-display text-2xl font-bold text-primary">
-          {formatVnd(ticketTotal + comboTotal)}
+          {formatVnd(priced ? Number(priced.final_amount) : ticketTotal + comboTotal)}
         </span>
       </div>
       {action}
