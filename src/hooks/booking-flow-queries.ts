@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { cinemaQueryKeys } from "@/hooks/cinema-queries";
 import { bookingFlowService } from "@/services/booking-flow.service";
+import { bookingService } from "@/services/booking.service";
 import type { CatalogMovie, CheckoutInput, HoldSeatsInput } from "@/types/booking-flow.types";
 
 export const bookingFlowKeys = {
@@ -12,7 +13,17 @@ export const bookingFlowKeys = {
   seats: (id: string) => [...bookingFlowKeys.all, "showtime", id, "seats"] as const,
   combos: () => [...bookingFlowKeys.all, "combos"] as const,
   customers: (search: string) => [...bookingFlowKeys.all, "customers", search] as const,
+  booking: (id: string) => [...cinemaQueryKeys.entities("bookings"), "detail", id] as const,
 };
+
+/** One booking with its tickets, combos and payments (`GET /bookings/:id`). */
+export function useBookingDetail(id: string | null | undefined) {
+  return useQuery({
+    queryKey: bookingFlowKeys.booking(id ?? ""),
+    queryFn: () => bookingService.getDetails(id as string),
+    enabled: Boolean(id),
+  });
+}
 
 export function useCatalogMovies() {
   return useQuery({ queryKey: bookingFlowKeys.movies(), queryFn: bookingFlowService.listMovies });

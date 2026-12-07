@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Search, TicketCheck, X } from "lucide-react";
 
 import { AsyncDataView } from "@/components/common/async-data-view";
@@ -22,9 +22,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useEntityList } from "@/hooks/cinema-queries";
+import { useBookingDetail } from "@/hooks/booking-flow-queries";
 import { bookingService } from "@/services/booking.service";
-import { cinemaQueryKeys } from "@/hooks/cinema-queries";
-import type { Booking, BookingStatus } from "@/types/booking.types";
+import type { Booking, BookingDetailRecord, BookingStatus } from "@/types/booking.types";
 import type { FilterParams } from "@/types/common.types";
 
 export function BookingsPage() {
@@ -50,11 +50,7 @@ export function BookingsPage() {
     [page, status, cinemaId, dateFrom, dateTo, search],
   );
   const query = useEntityList("bookings", bookingService, params);
-  const details = useQuery({
-    queryKey: [...cinemaQueryKeys.entities("bookings"), "detail", selected?.id],
-    queryFn: () => bookingService.getDetails(selected?.id ?? ""),
-    enabled: Boolean(selected?.id),
-  });
+  const details = useBookingDetail(selected?.id);
 
   const resetFilters = () => {
     setStatus("all");
@@ -266,8 +262,9 @@ export function BookingsPage() {
   );
 }
 
-function BookingDetails({ booking }: { booking: Booking }) {
+function BookingDetails({ booking }: { booking: BookingDetailRecord }) {
   const discount = Number(booking.discount_amount);
+  const activeSeats = booking.tickets.filter((ticket) => ticket.status !== "cancelled").length;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
@@ -296,28 +293,79 @@ function BookingDetails({ booking }: { booking: Booking }) {
           </p>
           <p className="text-muted-foreground">{formatDateTime(booking.show_time)}</p>
           <p className="text-muted-foreground">
-            {booking.seat_count} seat{booking.seat_count === 1 ? "" : "s"}
+            {activeSeats} seat{activeSeats === 1 ? "" : "s"}
           </p>
         </div>
       </section>
-      {booking.details && booking.details.length > 0 && (
-        <section>
-          <h3 className="mb-3 text-sm font-semibold">Reserved items</h3>
+      <section>
+        <h3 className="mb-3 text-sm font-semibold">Tickets</h3>
+        {booking.tickets.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No tickets on this booking.</p>
+        ) : (
           <div className="divide-y divide-border border-y border-border">
-            {booking.details.map((detail) => (
-              <div key={detail.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+            {booking.tickets.map((ticket) => (
+              <div key={ticket.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                <div className={ticket.status === "cancelled" ? "opacity-50" : undefined}>
+                  <p className="font-medium">
+                    Seat {ticket.seat_label}
+                    {ticket.seat_type ? ` · ${ticket.seat_type.toUpperCase()}` : ""}
+                  </p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    #{ticket.ticket_no ?? "—"} · {ticket.qrcode ?? "no code"} · {ticket.status}
+                  </p>
+                </div>
+                <p className="tabular-nums">{formatCurrency(Number(ticket.price))}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      {booking.combos.length > 0 && (
+        <section>
+          <h3 className="mb-3 text-sm font-semibold">Combos</h3>
+          <div className="divide-y divide-border border-y border-border">
+            {booking.combos.map((combo) => (
+              <div
+                key={combo.combo_id}
+                className="flex items-center justify-between gap-4 py-3 text-sm"
+              >
                 <p>
-                  {detail.seatLabel || detail.comboName || "Booking item"}
-                  {detail.quantity && detail.quantity > 1 ? ` × ${detail.quantity}` : ""}
+                  {combo.name} × {combo.quantity}
                 </p>
-                <p className="tabular-nums">
-                  {formatCurrency(detail.unitPrice * (detail.quantity ?? 1))}
-                </p>
+                <p className="tabular-nums">{formatCurrency(Number(combo.subtotal))}</p>
               </div>
             ))}
           </div>
         </section>
       )}
+      <section>
+        <h3 className="mb-3 text-sm font-semibold">Payments</h3>
+        {booking.payments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No payments yet.</p>
+        ) : (
+          <div className="divide-y divide-border border-y border-border">
+            {booking.payments.map((payment) => (
+              <div
+                key={payment.id}
+                className="flex items-center justify-between gap-4 py-3 text-sm"
+              >
+                <div>
+                  <p className="font-medium">
+                    {payment.method}
+                    {payment.channel ? ` · ${payment.channel}` : ""} · {payment.status}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(payment.paid_at ?? payment.created_at)}
+                    {payment.transaction_id ? ` · ${payment.transaction_id}` : ""}
+                    {payment.receipt_no ? ` · Receipt ${payment.receipt_no}` : ""}
+                  </p>
+                </div>
+                <p className="tabular-nums">{formatCurrency(Number(payment.amount))}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
       <section className="space-y-2 border-t border-border pt-4 text-sm">
         <Row label="Tickets" value={formatCurrency(Number(booking.ticket_total))} />
         <Row label="Combos" value={formatCurrency(Number(booking.combo_total))} />
@@ -337,6 +385,11 @@ function BookingDetails({ booking }: { booking: Booking }) {
         {booking.confirmed_at && (
           <Row label="Confirmed at" value={formatDateTime(booking.confirmed_at)} />
         )}
+        <Button asChild size="sm" variant="outline" className="mt-2 w-full">
+          <Link to="/booking/orders/$bookingId" params={{ bookingId: booking.id }}>
+            Open ticket page
+          </Link>
+        </Button>
       </section>
     </div>
   );

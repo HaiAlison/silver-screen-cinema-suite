@@ -30,6 +30,7 @@ import {
   useShowtimeSeats,
 } from "@/hooks/booking-flow-queries";
 import { formatLongDate, formatTime, formatVnd, languageLabel } from "@/lib/booking-format";
+import { clearStoredHold, loadStoredHold, saveStoredHold } from "@/lib/hold-storage";
 import {
   HOLD_MINUTES,
   MAX_SEATS_PER_BOOKING,
@@ -38,6 +39,7 @@ import {
   validateSeatSelection,
 } from "@/lib/seat-rules";
 import { cn } from "@/lib/utils";
+import { authService } from "@/services/auth.service";
 import { CheckoutError, bookingFlowService } from "@/services/booking-flow.service";
 import type { Booking } from "@/types/booking.types";
 import type {
@@ -98,20 +100,91 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
 
   const selectedIds = useMemo(() => new Set(selectedSeats.map((seat) => seat.id)), [selectedSeats]);
 
-  // Release a hold that is still open when the customer leaves the page.
+  // Release a hold that is still open when the customer navigates elsewhere in the app.
+  // A browser refresh does not run this cleanup: the hold stays in localStorage and is resumed.
   const holdRef = useRef<SeatHold | null>(null);
   holdRef.current = hold;
   useEffect(
     () => () => {
       const open = holdRef.current;
-      if (open) void bookingFlowService.releaseHold(open.booking.id).catch(() => undefined);
+      if (!open) return;
+      clearStoredHold(showtimeId);
+      void bookingFlowService.releaseHold(open.booking.id).catch(() => undefined);
     },
-    [],
+    [showtimeId],
   );
 
-  // While nothing is held, drop seats someone else took after this page loaded.
+  // Resume a hold saved before a refresh, if its booking is still pending and not expired.
+  const [restoring, setRestoring] = useState(true);
+  const restoreStartedRef = useRef(false);
   useEffect(() => {
-    if (!seatMap.data || hold) return;
+    if (restoreStartedRef.current || !seatMap.data) return;
+    const stored = loadStoredHold(showtimeId);
+    if (!stored) {
+      setRestoring(false);
+      return;
+    }
+    restoreStartedRef.current = true;
+    const currentUser = authService.getStoredUser();
+    if (!currentUser || stored.ownerId !== currentUser.id) {
+      clearStoredHold(showtimeId);
+      setRestoring(false);
+      return;
+    }
+    const seats = seatMap.data.seats;
+    void (async () => {
+      try {
+        const booking = await bookingFlowService.findBookingByCode(stored.bookingCode);
+        const serverDeadline = booking?.expire_at ? Date.parse(booking.expire_at) : Number.NaN;
+        const deadline = Number.isFinite(serverDeadline)
+          ? Math.min(serverDeadline, stored.deadline)
+          : stored.deadline;
+        if (!booking || booking.status !== "pending" || deadline <= Date.now()) {
+          clearStoredHold(showtimeId);
+          if (booking?.status === "confirmed") {
+            toast.info(`Đơn ${booking.booking_code} đã được thanh toán trước đó.`);
+          } else {
+            toast.warning("Phiên giữ ghế trước đã hết hạn. Vui lòng chọn lại ghế.");
+          }
+          return;
+        }
+        const byId = new Map(seats.map((seat) => [seat.id, seat]));
+        setSelectedSeats(
+          stored.seatIds.map((id) => byId.get(id)).filter((seat): seat is ShowtimeSeat => !!seat),
+        );
+        setComboQuantities(stored.comboQuantities);
+        setHold({ booking, deadline, attachedComboIds: stored.attachedComboIds });
+        setStep(stored.step);
+        toast.success(`Đã khôi phục đơn ${booking.booking_code} đang giữ ghế.`);
+      } catch {
+        // Keep the stored hold: the API may just be unreachable for now.
+        toast.error("Không tải lại được đơn đang giữ ghế. Vui lòng tải lại trang.");
+      } finally {
+        setRestoring(false);
+      }
+    })();
+  }, [seatMap.data, showtimeId]);
+
+  // Save the open hold so a refresh can resume it.
+  useEffect(() => {
+    if (!hold || !user || (step !== "combos" && step !== "checkout")) return;
+    saveStoredHold(showtimeId, {
+      ownerId: user.id,
+      bookingId: hold.booking.id,
+      bookingCode: hold.booking.booking_code,
+      deadline: hold.deadline,
+      seatIds: selectedSeats.map((seat) => seat.id),
+      attachedComboIds: hold.attachedComboIds,
+      comboQuantities,
+      step,
+    });
+  }, [hold, user, step, selectedSeats, comboQuantities, showtimeId]);
+
+  // While choosing seats (nothing held yet), drop seats someone else took after this page
+  // loaded. Skipped once the booking is paid: the refetched map then shows our own seats as
+  // booked, which is not someone else taking them.
+  useEffect(() => {
+    if (!seatMap.data || hold || step !== "seats") return;
     const booked = new Set(seatMap.data.seats.filter((s) => s.is_booked).map((s) => s.id));
     setSelectedSeats((current) => {
       const next = current.filter((seat) => !booked.has(seat.id));
@@ -119,7 +192,7 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
       toast.warning("Một số ghế bạn chọn vừa được người khác giữ hoặc mua và đã được bỏ chọn.");
       return next;
     });
-  }, [seatMap.data, hold]);
+  }, [seatMap.data, hold, step]);
 
   const toggleSeat = (seat: ShowtimeSeat) => {
     setSelectedSeats((current) => {
@@ -156,12 +229,6 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
         userId: bookerId,
         showtimeId,
         seatIds: selectedSeats.map((seat) => seat.id),
-        ticketTotal: estimatedTickets,
-        comboTotal,
-        discountAmount: 0,
-        promotionId: null,
-        pointsUsed: 0,
-        invoiceReceiverId: null,
       });
       const serverDeadline = booking.expire_at ? Date.parse(booking.expire_at) : Number.NaN;
       const localDeadline = Date.now() + HOLD_MINUTES * 60_000;
@@ -194,12 +261,13 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
           `Hết ${HOLD_MINUTES} phút giữ ghế. Ghế đã được nhả cho khách khác, vui lòng chọn lại.`,
         );
       }
+      clearStoredHold(showtimeId);
       if (current) await releaseHoldAsync(current.booking.id).catch(() => undefined);
       await refetchSeats();
       setHold(null);
       setStep("seats");
     },
-    [releaseHoldAsync, refetchSeats],
+    [releaseHoldAsync, refetchSeats, showtimeId],
   );
 
   const selectedCombos = useMemo(
@@ -217,7 +285,7 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
     0,
   );
 
-  if (seatMap.isLoading) {
+  if (seatMap.isLoading || (restoring && !seatMap.error)) {
     return (
       <BookingLayout>
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
@@ -332,6 +400,7 @@ export function ShowtimeBookingPage({ showtimeId }: { showtimeId: string }) {
               onHoldChange={setHold}
               onBack={() => setStep("combos")}
               onConfirmed={(booking) => {
+                clearStoredHold(showtimeId);
                 setHold(null);
                 setConfirmed(booking);
                 setStep("done");
@@ -868,6 +937,11 @@ function BookingSuccess({ booking, showtime }: { booking: Booking; showtime: Sho
         Vé đã thanh toán không thể hủy hoặc hoàn tiền.
       </p>
       <div className="mt-6 flex justify-center gap-2">
+        <Button asChild>
+          <Link to="/booking/orders/$bookingId" params={{ bookingId: booking.id }}>
+            Xem chi tiết vé
+          </Link>
+        </Button>
         <Button asChild variant="outline">
           <Link to="/booking">
             <Ticket className="mr-2 size-4" />

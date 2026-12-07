@@ -1,4 +1,4 @@
-export type ShowtimeStatus = "open" | "closed" | "cancelled" | (string & {});
+export type ShowtimeStatus = "upcoming" | "open" | "full" | "ended" | "cancelled" | (string & {});
 
 /** Raw showtime record as returned by `GET /showtimes`. */
 export interface ShowtimeApiRecord {

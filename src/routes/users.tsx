@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { EntityManagementPage } from "@/pages/entity-management-page";
-import { userPageConfig } from "@/pages/management-configs";
+import { CustomersPage } from "@/pages/customers-page";
 
 export const Route = createFileRoute("/users")({
   head: () => ({
@@ -24,5 +23,5 @@ export const Route = createFileRoute("/users")({
 });
 
 function UsersRoute() {
-  return <EntityManagementPage config={userPageConfig} />;
+  return <CustomersPage />;
 }

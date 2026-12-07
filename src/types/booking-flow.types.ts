@@ -105,21 +105,36 @@ export interface CustomerAccount {
 export type PaymentMethod =
   "momo" | "zalopay" | "vnpay" | "shopeepay" | "credit_card" | "banking" | "cash";
 
+/**
+ * `POST /bookings/create` body. Prices are not sent: with `seat_ids` the database
+ * (sp_insert_booking) derives ticket_total from showtime.base_price + seat_type.surcharge
+ * and creates the booking_detail rows itself.
+ */
 export interface CreateBookingRequest {
   booking_code: string;
   user_id: string;
   showtime_id: string;
-  ticket_total: number;
-  combo_total: number;
-  discount_amount: number;
-  promotion_id: string | null;
-  points_used: number;
-  invoice_receiver_id: string | null;
+  seat_ids: string[];
+  promotion_id?: string;
+  points_used?: number;
+  invoice_receiver_id?: string;
 }
 
 export interface CreateBookingResponse {
   message: string;
   bookingId: string | null;
+  ticketTotal?: number;
+  comboTotal?: number;
+  discountAmount?: number;
+  finalAmount?: number;
+  tickets?: Array<{
+    ticketNo: number;
+    seatId: string;
+    seatLabel: string;
+    seatType: string | null;
+    price: number;
+    qrcode: string;
+  }>;
 }
 
 export interface CreatePaymentRequest {
@@ -138,12 +153,9 @@ export interface HoldSeatsInput {
   userId: string;
   showtimeId: string;
   seatIds: string[];
-  ticketTotal: number;
-  comboTotal: number;
-  discountAmount: number;
-  promotionId: string | null;
-  pointsUsed: number;
-  invoiceReceiverId: string | null;
+  promotionId?: string;
+  pointsUsed?: number;
+  invoiceReceiverId?: string;
 }
 
 export interface CheckoutInput {

@@ -1,14 +1,47 @@
 import type { EntityPageConfig } from "@/pages/entity-management-page";
 import { comboService } from "@/services/combo.service";
+import { lookupSources } from "@/services/lookup.service";
 import { movieService } from "@/services/movie.service";
 import { roomService } from "@/services/room.service";
 import { showtimeService } from "@/services/showtime.service";
-import { userService } from "@/services/user.service";
 import type { Combo, CreateComboDTO, UpdateComboDTO } from "@/types/combo.types";
 import type { Movie, CreateMovieDTO, UpdateMovieDTO } from "@/types/movie.types";
 import type { Room, CreateRoomDTO, UpdateRoomDTO } from "@/types/room.types";
 import type { Showtime, CreateShowtimeDTO, UpdateShowtimeDTO } from "@/types/showtime.types";
-import type { User, CreateUserDTO, UpdateUserDTO } from "@/types/user.types";
+
+const AGE_RATINGS = ["P", "K", "C13", "C16", "C18", "T13", "T16", "T18"];
+const ROOM_TYPES = [
+  { value: "standard", label: "Standard" },
+  { value: "imax", label: "IMAX" },
+  { value: "4dx", label: "4DX" },
+];
+const SHOWTIME_LANGUAGES = [
+  { value: "vi", label: "Vietnamese (vi)" },
+  { value: "en", label: "English (en)" },
+  { value: "ko", label: "Korean (ko)" },
+  { value: "ja", label: "Japanese (ja)" },
+  { value: "zh", label: "Chinese (zh)" },
+  { value: "th", label: "Thai (th)" },
+  { value: "fr", label: "French (fr)" },
+];
+const SUBTITLE_TYPES = [
+  { value: "subtitled", label: "Subtitled" },
+  { value: "dubbed", label: "Dubbed" },
+  { value: "original", label: "Original" },
+];
+const SHOWTIME_STATUSES = ["upcoming", "open", "full", "ended", "cancelled"];
+const MEMBERSHIP_LEVELS = [
+  { value: "standard", label: "Standard" },
+  { value: "vip", label: "VIP" },
+  { value: "vvip", label: "VVIP" },
+];
+
+/** `datetime-local` value (local time) to the ISO string the API stores. */
+function toIsoDateTime(value: string | undefined): string {
+  if (!value) return "";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
 
 function parseList(value: string | undefined): string[] {
   if (!value) return [];
@@ -57,7 +90,7 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
   fields: [
     { key: "title", label: "Title", required: true },
     { key: "type", label: "Type", required: true, placeholder: "e.g. Feature Film" },
-    { key: "rated", label: "Age rating", required: true, placeholder: "e.g. PG-13" },
+    { key: "rated", label: "Age rating", kind: "select", required: true, options: AGE_RATINGS },
     { key: "duration_minutes", label: "Runtime (minutes)", kind: "number", required: true },
     { key: "release_date", label: "Release date", kind: "date", required: true },
     {
@@ -119,21 +152,25 @@ export const roomPageConfig: EntityPageConfig<Room, CreateRoomDTO, UpdateRoomDTO
   ],
   fields: [
     { key: "name", label: "Room name", required: true },
-    { key: "cinema_name", label: "Cinema", required: true },
+    {
+      key: "cinema_id",
+      label: "Cinema",
+      kind: "select",
+      required: true,
+      source: lookupSources.cinemas,
+    },
     {
       key: "room_type",
       label: "Room format",
       kind: "select",
       required: true,
-      options: ["2D", "3D", "IMAX"],
+      options: ROOM_TYPES,
     },
-    { key: "total_seats", label: "Total seats", kind: "number", required: true },
   ],
   parsePayload: (values) => ({
-    cinema_name: values["cinema_name"] ?? "",
+    cinema_id: values["cinema_id"] ?? "",
     name: values["name"] ?? "",
-    room_type: (values["room_type"] ?? "2D") as Room["room_type"],
-    total_seats: Number(values["total_seats"]),
+    room_type: (values["room_type"] || "standard") as Room["room_type"],
   }),
 };
 
@@ -181,78 +218,50 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
       },
     ],
     fields: [
-      { key: "movie_id", label: "Movie ID", required: true },
-      { key: "room_id", label: "Room ID", required: true },
       {
-        key: "start_time",
-        label: "Start time",
+        key: "movie_id",
+        label: "Movie",
+        kind: "select",
         required: true,
-        placeholder: "2026-12-01T03:00:00Z",
+        source: lookupSources.movies,
       },
-      { key: "end_time", label: "End time", required: true, placeholder: "2026-12-01T05:46:00Z" },
-      { key: "language", label: "Language", required: true, placeholder: "e.g. vi" },
-      { key: "subtitle_type", label: "Subtitle type", placeholder: "e.g. vietsub" },
+      {
+        key: "room_id",
+        label: "Room",
+        kind: "select",
+        required: true,
+        source: lookupSources.rooms,
+      },
+      { key: "start_time", label: "Start time", kind: "datetime", required: true },
+      { key: "end_time", label: "End time", kind: "datetime", required: true },
+      {
+        key: "language",
+        label: "Language",
+        kind: "select",
+        required: true,
+        options: SHOWTIME_LANGUAGES,
+      },
+      { key: "subtitle_type", label: "Subtitle type", kind: "select", options: SUBTITLE_TYPES },
       { key: "base_price", label: "Base ticket price (VND)", kind: "number", required: true },
       {
         key: "status",
         label: "Status",
         kind: "select",
         required: true,
-        options: ["open", "closed", "cancelled"],
+        options: SHOWTIME_STATUSES,
       },
     ],
     parsePayload: (values) => ({
       movie_id: values["movie_id"] ?? "",
       room_id: values["room_id"] ?? "",
-      start_time: values["start_time"] ?? "",
-      end_time: values["end_time"] ?? "",
+      start_time: toIsoDateTime(values["start_time"]),
+      end_time: toIsoDateTime(values["end_time"]),
       language: values["language"] ?? "",
       subtitle_type: values["subtitle_type"] ? values["subtitle_type"] : null,
       base_price: Number(values["base_price"]),
       status: values["status"] || "open",
     }),
   };
-
-export const userPageConfig: EntityPageConfig<User, CreateUserDTO, UpdateUserDTO> = {
-  resource: "users",
-  title: "Customers",
-  eyebrow: "MEMBERS",
-  description: "Review customer accounts, membership tiers, and loyalty points.",
-  iconLabel: "CUSTOMER DIRECTORY",
-  emptyTitle: "No customers found",
-  emptyDescription: "Registered customers will appear here when the API returns records.",
-  service: userService,
-  columns: [
-    { key: "fullName", label: "Name", sortable: true },
-    { key: "email", label: "Email" },
-    { key: "phone", label: "Phone" },
-    { key: "membershipLevel", label: "Membership" },
-    { key: "points", label: "Points", sortable: true },
-    { key: "role", label: "Role" },
-  ],
-  fields: [
-    { key: "fullName", label: "Full name", required: true },
-    { key: "email", label: "Email", required: true },
-    { key: "phone", label: "Phone" },
-    {
-      key: "role",
-      label: "Role",
-      kind: "select",
-      required: true,
-      options: ["ADMIN", "STAFF", "CUSTOMER"],
-    },
-    { key: "membershipLevel", label: "Membership tier" },
-    { key: "points", label: "Points", kind: "number", required: true },
-  ],
-  parsePayload: (values) => ({
-    fullName: values["fullName"] ?? "",
-    email: values["email"] ?? "",
-    phone: values["phone"] ?? "",
-    role: (values["role"] ?? "CUSTOMER") as User["role"],
-    points: Number(values["points"]),
-    membershipLevel: values["membershipLevel"] ?? "",
-  }),
-};
 
 export const comboPageConfig: EntityPageConfig<Combo, CreateComboDTO, UpdateComboDTO> = {
   resource: "combos",

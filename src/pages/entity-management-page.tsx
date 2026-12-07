@@ -6,6 +6,7 @@ import { Plus, Search, X } from "lucide-react";
 
 import { AsyncDataView } from "@/components/common/async-data-view";
 import { CrudDataTable, type DataColumn } from "@/components/common/crud-data-table";
+import { FormSelect } from "@/components/common/form-select";
 import { CinemaShell } from "@/components/layout/cinema-shell";
 import {
   AlertDialog,
@@ -39,6 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEntityList, useEntityMutations } from "@/hooks/cinema-queries";
 import type { BaseCrudService } from "@/services/base-crud.service";
 import type { FilterParams } from "@/types/common.types";
+import type { OptionSource, StaticOptions } from "@/types/form.types";
 
 type FormValues = Record<string, string>;
 type Entity = { id: string };
@@ -46,10 +48,26 @@ type Entity = { id: string };
 export interface EntityField<T extends Entity> {
   key: keyof T & string;
   label: string;
-  kind?: "text" | "number" | "date" | "textarea" | "select";
+  kind?: "text" | "number" | "date" | "datetime" | "textarea" | "select";
   required?: boolean;
-  options?: string[];
+  /** Inline choices of a `select` field. */
+  options?: StaticOptions;
+  /** API lookup feeding a `select` field. */
+  source?: OptionSource;
   placeholder?: string;
+}
+
+/** Turns a record value into the string the field's input expects. */
+function toFormValue(kind: EntityField<Entity>["kind"], value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (kind === "date" || kind === "datetime") {
+    const date = value instanceof Date ? value : new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString();
+    return kind === "date" ? local.slice(0, 10) : local.slice(0, 16);
+  }
+  if (typeof value === "boolean" && kind === "select") return value ? "ACTIVE" : "INACTIVE";
+  return typeof value === "string" ? value : String(value);
 }
 
 export interface EntityPageConfig<T extends Entity, TCreate, TUpdate> {
@@ -129,17 +147,7 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
     setEditing(record);
     form.reset(
       Object.fromEntries(
-        config.fields.map((field) => {
-          const value = record[field.key];
-          return [
-            field.key,
-            value === undefined || value === null
-              ? ""
-              : typeof value === "string"
-                ? value
-                : String(value),
-          ];
-        }),
+        config.fields.map((field) => [field.key, toFormValue(field.kind, record[field.key])]),
       ),
     );
     setDialogOpen(true);
@@ -320,29 +328,21 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
                       {...form.register(field.key)}
                     />
                   ) : field.kind === "select" ? (
-                    <Select
+                    <FormSelect
+                      id={`${config.resource}-${field.key}`}
                       value={form.watch(field.key) ?? ""}
-                      onValueChange={(value) =>
+                      onChange={(value) =>
                         form.setValue(field.key, value, { shouldValidate: true })
                       }
-                    >
-                      <SelectTrigger id={`${config.resource}-${field.key}`}>
-                        <SelectValue
-                          placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}`}
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {field.options?.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {option.replaceAll("_", " ")}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      options={field.options}
+                      source={field.source}
+                      clearable={!field.required}
+                      placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}`}
+                    />
                   ) : (
                     <Input
                       id={`${config.resource}-${field.key}`}
-                      type={field.kind ?? "text"}
+                      type={field.kind === "datetime" ? "datetime-local" : (field.kind ?? "text")}
                       step={field.kind === "number" ? "any" : undefined}
                       placeholder={field.placeholder}
                       {...form.register(field.key)}

@@ -1,7 +1,9 @@
-export type RoomType = "2D" | "3D" | "IMAX";
+/** Room formats accepted by the API (`room.room_type`). */
+export type RoomType = "standard" | "imax" | "4dx";
 
 export interface Room {
   id: string;
+  cinema_id: string;
   cinema_name: string;
   name: string;
   total_seats: number;
@@ -23,5 +25,6 @@ export interface Seat {
   seatType: SeatType;
 }
 
-export type CreateRoomDTO = Omit<Room, "id">;
+/** `POST /rooms`: the seat count follows from the seats added later. */
+export type CreateRoomDTO = Pick<Room, "name" | "cinema_id" | "room_type">;
 export type UpdateRoomDTO = Partial<CreateRoomDTO>;

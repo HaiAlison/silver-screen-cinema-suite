@@ -74,3 +74,42 @@ export function languageLabel(code: string | null | undefined): string {
   if (!code) return "—";
   return languageNames[code.toLowerCase()] ?? code.toUpperCase();
 }
+
+const paymentMethodNames: Record<string, string> = {
+  momo: "Ví MoMo",
+  zalopay: "ZaloPay",
+  vnpay: "VNPAY",
+  shopeepay: "ShopeePay",
+  credit_card: "Thẻ tín dụng",
+  banking: "Chuyển khoản",
+  cash: "Tiền mặt tại quầy",
+};
+
+export function paymentMethodLabel(method: string): string {
+  return paymentMethodNames[method.toLowerCase()] ?? method;
+}
+
+const bookingStatusNames: Record<string, string> = {
+  pending: "Đang giữ chỗ",
+  confirmed: "Đã thanh toán",
+  cancelled: "Đã hủy",
+  expired: "Hết hạn",
+  refunded: "Đã hoàn tiền",
+};
+
+export function bookingStatusLabel(status: string): string {
+  return bookingStatusNames[status.toLowerCase()] ?? status;
+}
+
+export function formatDateTimeVi(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+}

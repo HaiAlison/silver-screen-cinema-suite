@@ -14,6 +14,7 @@ import type { AggregationParams, FilterParams, ReportFilterParams } from "@/type
 import type { Booking } from "@/types/booking.types";
 import type { ReportRow } from "@/types/common.types";
 import type { BaseCrudService } from "@/services/base-crud.service";
+import type { OptionSource, SelectOption, StaticOptions } from "@/types/form.types";
 
 export const cinemaQueryKeys = {
   all: ["cinema"] as const,
@@ -23,7 +24,31 @@ export const cinemaQueryKeys = {
   entities: (resource: string) => [...cinemaQueryKeys.all, resource] as const,
   entityList: (resource: string, params: FilterParams) =>
     [...cinemaQueryKeys.entities(resource), params] as const,
+  /** Nested under the resource key, so a create/update/delete there refreshes the dropdown too. */
+  lookup: (resource: string) => [...cinemaQueryKeys.entities(resource), "lookup"] as const,
 };
+
+/** Turns inline options into `{ value, label }` pairs. */
+export function toSelectOptions(options: StaticOptions | undefined): SelectOption[] {
+  return (options ?? []).map((option) =>
+    typeof option === "string" ? { value: option, label: option.replaceAll("_", " ") } : option,
+  );
+}
+
+/** Options of a dropdown field: inline ones as they are, or those loaded from `source`. */
+export function useSelectOptions(source?: OptionSource, options?: StaticOptions) {
+  const query = useQuery({
+    queryKey: cinemaQueryKeys.lookup(source?.key ?? "none"),
+    queryFn: () => source!.load(),
+    enabled: Boolean(source),
+    staleTime: 60_000,
+  });
+  return {
+    options: source ? (query.data ?? []) : toSelectOptions(options),
+    isLoading: Boolean(source) && query.isLoading,
+    error: source ? query.error : null,
+  };
+}
 
 export function useDashboardMetrics() {
   return useQuery({ queryKey: cinemaQueryKeys.metrics(), queryFn: dashboardService.getMetrics });

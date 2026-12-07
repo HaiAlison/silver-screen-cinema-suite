@@ -20,6 +20,7 @@ import { Route as ShowtimesRouteImport } from './routes/showtimes'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as BookingIndexRouteImport } from './routes/booking/index'
 import { Route as BookingMoviesMovieIdRouteImport } from './routes/booking/movies/$movieId'
+import { Route as BookingOrdersBookingIdRouteImport } from './routes/booking/orders/$bookingId'
 import { Route as BookingShowtimesShowtimeIdRouteImport } from './routes/booking/showtimes/$showtimeId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -77,6 +78,11 @@ const BookingMoviesMovieIdRoute = BookingMoviesMovieIdRouteImport.update({
   path: '/booking/movies/$movieId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BookingOrdersBookingIdRoute = BookingOrdersBookingIdRouteImport.update({
+  id: '/booking/orders/$bookingId',
+  path: '/booking/orders/$bookingId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BookingShowtimesShowtimeIdRoute =
   BookingShowtimesShowtimeIdRouteImport.update({
     id: '/booking/showtimes/$showtimeId',
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof UsersRoute
   '/booking/': typeof BookingIndexRoute
   '/booking/movies/$movieId': typeof BookingMoviesMovieIdRoute
+  '/booking/orders/$bookingId': typeof BookingOrdersBookingIdRoute
   '/booking/showtimes/$showtimeId': typeof BookingShowtimesShowtimeIdRoute
 }
 export interface FileRoutesByTo {
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/users': typeof UsersRoute
   '/booking': typeof BookingIndexRoute
   '/booking/movies/$movieId': typeof BookingMoviesMovieIdRoute
+  '/booking/orders/$bookingId': typeof BookingOrdersBookingIdRoute
   '/booking/showtimes/$showtimeId': typeof BookingShowtimesShowtimeIdRoute
 }
 export interface FileRoutesById {
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/users': typeof UsersRoute
   '/booking/': typeof BookingIndexRoute
   '/booking/movies/$movieId': typeof BookingMoviesMovieIdRoute
+  '/booking/orders/$bookingId': typeof BookingOrdersBookingIdRoute
   '/booking/showtimes/$showtimeId': typeof BookingShowtimesShowtimeIdRoute
 }
 export interface FileRouteTypes {
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/booking/'
     | '/booking/movies/$movieId'
+    | '/booking/orders/$bookingId'
     | '/booking/showtimes/$showtimeId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/booking'
     | '/booking/movies/$movieId'
+    | '/booking/orders/$bookingId'
     | '/booking/showtimes/$showtimeId'
   id:
     | '__root__'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/booking/'
     | '/booking/movies/$movieId'
+    | '/booking/orders/$bookingId'
     | '/booking/showtimes/$showtimeId'
   fileRoutesById: FileRoutesById
 }
@@ -184,6 +196,7 @@ export interface RootRouteChildren {
   UsersRoute: typeof UsersRoute
   BookingIndexRoute: typeof BookingIndexRoute
   BookingMoviesMovieIdRoute: typeof BookingMoviesMovieIdRoute
+  BookingOrdersBookingIdRoute: typeof BookingOrdersBookingIdRoute
   BookingShowtimesShowtimeIdRoute: typeof BookingShowtimesShowtimeIdRoute
 }
 
@@ -266,6 +279,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookingMoviesMovieIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/booking/orders/$bookingId': {
+      id: '/booking/orders/$bookingId'
+      path: '/booking/orders/$bookingId'
+      fullPath: '/booking/orders/$bookingId'
+      preLoaderRoute: typeof BookingOrdersBookingIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/booking/showtimes/$showtimeId': {
       id: '/booking/showtimes/$showtimeId'
       path: '/booking/showtimes/$showtimeId'
@@ -288,6 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsersRoute: UsersRoute,
   BookingIndexRoute: BookingIndexRoute,
   BookingMoviesMovieIdRoute: BookingMoviesMovieIdRoute,
+  BookingOrdersBookingIdRoute: BookingOrdersBookingIdRoute,
   BookingShowtimesShowtimeIdRoute: BookingShowtimesShowtimeIdRoute,
 }
 export const routeTree = rootRouteImport

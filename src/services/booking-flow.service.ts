@@ -81,12 +81,6 @@ export const bookingFlowService = {
     return apiClient.post<CreateBookingResponse>("/bookings/create", payload);
   },
 
-  addSeats(bookingId: string, seatIds: string[]): Promise<unknown> {
-    return apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/seats/batch`, {
-      seats: seatIds.map((seat_id) => ({ seat_id })),
-    });
-  },
-
   addCombo(bookingId: string, comboId: string, quantity: number): Promise<unknown> {
     return apiClient.post(`/bookings/${encodeURIComponent(bookingId)}/combos`, {
       combo_id: comboId,
@@ -106,11 +100,11 @@ export const bookingFlowService = {
   },
 
   /**
-   * Seat hold (báo cáo 3.4 & 3.8): creates a `pending` booking — the database stamps
-   * `expire_at = now() + 15 min` — and inserts every seat in ONE request, so the seat
-   * triggers (double booking, single empty seat, wrong room) run in a single transaction:
-   * either all seats are held or none. If the seats are rejected the empty booking is
-   * soft-deleted right away.
+   * Seat hold (báo cáo 3.4 & 3.8): one `POST /bookings/create` with `seat_ids` creates the
+   * `pending` booking (expire_at = now() + 15 min) and its tickets inside sp_insert_booking,
+   * so the seat triggers (double booking, single empty seat, wrong room) run in the same
+   * transaction: either the booking and all seats are created or nothing is. Prices are
+   * computed by the database, never sent from the client.
    */
   async holdSeats(input: HoldSeatsInput): Promise<Booking> {
     const code = generateBookingCode();
@@ -118,25 +112,16 @@ export const bookingFlowService = {
       booking_code: code,
       user_id: input.userId,
       showtime_id: input.showtimeId,
-      ticket_total: input.ticketTotal,
-      combo_total: input.comboTotal,
-      discount_amount: input.discountAmount,
-      promotion_id: input.promotionId,
-      points_used: input.pointsUsed,
-      invoice_receiver_id: input.invoiceReceiverId,
+      seat_ids: input.seatIds,
+      ...(input.promotionId ? { promotion_id: input.promotionId } : {}),
+      ...(input.pointsUsed ? { points_used: input.pointsUsed } : {}),
+      ...(input.invoiceReceiverId ? { invoice_receiver_id: input.invoiceReceiverId } : {}),
     });
-    const bookingId = created.bookingId;
-    if (!bookingId) throw new Error("Máy chủ không trả về mã đơn vừa tạo.");
+    if (!created.bookingId) throw new Error("Máy chủ không trả về mã đơn vừa tạo.");
 
-    try {
-      await this.addSeats(bookingId, input.seatIds);
-      const booking = await this.findBookingByCode(code);
-      if (!booking) throw new Error(`Đã giữ ghế cho đơn ${code} nhưng không tải lại được đơn.`);
-      return booking;
-    } catch (error) {
-      await this.deleteBooking(bookingId).catch(() => undefined);
-      throw error;
-    }
+    const booking = await this.findBookingByCode(code);
+    if (!booking) throw new Error(`Đã giữ ghế cho đơn ${code} nhưng không tải lại được đơn.`);
+    return booking;
   },
 
   /** Releases a hold (soft-deletes the pending booking) so its seats become free again. */

@@ -1,8 +1,16 @@
 import { BaseCrudService } from "@/services/base-crud.service";
 import { api } from "@/services/api";
-import type { Booking, CreateBookingDTO, UpdateBookingDTO } from "@/types/booking.types";
+import type {
+  Booking,
+  BookingDetailRecord,
+  CreateBookingDTO,
+  UpdateBookingDTO,
+} from "@/types/booking.types";
 
 export const bookingService = Object.assign(
   new BaseCrudService<Booking, CreateBookingDTO, UpdateBookingDTO>("bookings"),
-  { getDetails: (id: string) => api.get<Booking>(`/bookings/${encodeURIComponent(id)}`) },
+  {
+    /** `GET /bookings/:id`: booking with its tickets, combos and payments. */
+    getDetails: (id: string) => api.get<BookingDetailRecord>(`/bookings/${encodeURIComponent(id)}`),
+  },
 );
