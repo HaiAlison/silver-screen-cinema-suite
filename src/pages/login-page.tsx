@@ -60,7 +60,7 @@ export function LoginPage() {
     authService.setRefreshTokenCookie(refreshToken, days);
 
     toast.success(`Welcome back, ${user.name}!`, {
-      description: `Authenticated as ${user.role}. Refresh token securely saved in cookies.`,
+      description: `Authenticated as ${user.role}.`,
     });
 
     navigate({ to: redirectPath });
