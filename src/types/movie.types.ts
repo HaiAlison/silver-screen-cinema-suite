@@ -25,6 +25,13 @@ export interface ScreeningFormat {
   is_active: boolean;
 }
 
+/** Prequel or sequel of a movie (SEQUEL_OF), as `GET /movies/:id` embeds it. */
+export interface MovieSeriesLink {
+  id: string;
+  title: string;
+  release_date: string;
+}
+
 /** `GET /movies` item; field names follow the NestJS API exactly. */
 export interface Movie {
   id: string;
@@ -43,6 +50,11 @@ export interface Movie {
   total_formats: number;
   max_format_surcharge: string;
   movie_tier: string;
+  /** Prequel of this movie (`movie.sequel_of_id`, recursive SEQUEL_OF relationship). */
+  sequel_of_id: string | null;
+  /** Prequel and sequels; only `GET /movies/:id` returns them. */
+  sequel_of?: MovieSeriesLink | null;
+  sequels?: MovieSeriesLink[];
   /** Formats the movie supports (movie_format); only `GET /movies/:id` returns them. */
   formats?: ScreeningFormat[];
   /** Create-only inputs; `GET /movies` does not return them. */
@@ -67,6 +79,8 @@ export interface CreateMovieDTO {
   genres?: string[] | undefined;
   actors?: string[] | undefined;
   format_ids?: string[] | undefined;
+  /** Prequel id; the database rejects self links, cycles and a sequel released before it. */
+  sequel_of_id?: string | undefined;
 }
 
 /**
@@ -77,4 +91,6 @@ export type UpdateMovieDTO = {
   [K in keyof Omit<CreateMovieDTO, "genres" | "actors">]?: CreateMovieDTO[K] | undefined;
 } & {
   clear_end_date?: boolean | undefined;
+  /** Unlinks the prequel (`sequel_of_id` back to NULL). */
+  clear_sequel?: boolean | undefined;
 };

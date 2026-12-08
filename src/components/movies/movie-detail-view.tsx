@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEntityDetail } from "@/hooks/cinema-queries";
 import { formatShortDate, formatVnd } from "@/lib/booking-format";
 import { movieService } from "@/services/movie.service";
-import { MOVIE_STATUS_LABELS, type Movie } from "@/types/movie.types";
+import { MOVIE_STATUS_LABELS, type Movie, type MovieSeriesLink } from "@/types/movie.types";
 
 /**
  * Body of the movie "View details" dialog. The list row is shown at once; the supported
@@ -94,6 +94,20 @@ export function MovieDetailView({ record }: { record: Movie }) {
           )}
         </section>
 
+        {(movie.sequel_of || (movie.sequels && movie.sequels.length > 0)) && (
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Series
+            </h3>
+            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+              {movie.sequel_of && <Info label="Prequel" value={seriesLabel(movie.sequel_of)} />}
+              {movie.sequels && movie.sequels.length > 0 && (
+                <Info label="Sequels" value={movie.sequels.map(seriesLabel).join(", ")} />
+              )}
+            </dl>
+          </section>
+        )}
+
         {movie.description && (
           <section>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -117,6 +131,10 @@ export function MovieDetailView({ record }: { record: Movie }) {
       </div>
     </div>
   );
+}
+
+function seriesLabel(link: MovieSeriesLink): string {
+  return link.release_date ? `${link.title} (${link.release_date.slice(0, 4)})` : link.title;
 }
 
 function Info({ label, value }: { label: string; value: string | null | undefined }) {

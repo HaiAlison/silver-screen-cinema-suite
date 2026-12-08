@@ -131,6 +131,13 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
     { key: "original_language", label: "Original language", placeholder: "e.g. vi, en, ko" },
     { key: "director", label: "Director", placeholder: "e.g. Denis Villeneuve" },
     {
+      key: "sequel_of_id",
+      label: "Sequel of",
+      kind: "select",
+      source: lookupSources.prequels,
+      placeholder: "Not a sequel",
+    },
+    {
       key: "format_ids",
       label: "Screening formats",
       kind: "multiselect",
@@ -175,6 +182,7 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
       genres: list("genres"),
       actors: list("actors"),
       format_ids: list("format_ids"),
+      sequel_of_id: optional("sequel_of_id"),
     };
   },
 };

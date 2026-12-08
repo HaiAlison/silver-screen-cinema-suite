@@ -32,6 +32,9 @@ class MovieService extends BaseCrudService<Movie, CreateMovieDTO, UpdateMovieDTO
       poster_url: payload.poster_url,
       trailer_url: payload.trailer_url,
       format_ids: payload.format_ids?.length ? payload.format_ids : undefined,
+      sequel_of_id: payload.sequel_of_id,
+      // An emptied prequel in the edit form must unlink the stored one.
+      clear_sequel: payload.clear_sequel ?? !payload.sequel_of_id,
     };
     return apiClient.patch<Movie>(`/movies/procedure/${encodeURIComponent(id)}`, body);
   }

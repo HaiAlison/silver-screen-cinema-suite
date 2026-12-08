@@ -57,6 +57,10 @@ export function movieFormatSource(movieId: string | undefined): OptionSource | u
 
 export const lookupSources = {
   movies: crudOptionSource("movies", movieService, (movie) => movie.title),
+  /** Movies a new title may continue (SEQUEL_OF); the release year tells remakes apart. */
+  prequels: crudOptionSource("movie-prequels", movieService, (movie) =>
+    movie.release_date ? `${movie.title} (${movie.release_date.slice(0, 4)})` : movie.title,
+  ),
   rooms: crudOptionSource("rooms", roomService, (room) =>
     [room.cinema_name, room.name, room.room_type?.toUpperCase()].filter(Boolean).join(" · "),
   ),
