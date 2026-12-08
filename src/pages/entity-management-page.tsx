@@ -93,7 +93,8 @@ export interface EntityPageConfig<T extends Entity, TCreate, TUpdate> {
   fields: EntityField<T>[];
   service: BaseCrudService<T, TCreate, TUpdate>;
   parsePayload: (values: FormValues) => TCreate;
-  statusFilter?: boolean;
+  /** Options of the status dropdown; the dropdown is shown only when this is set. */
+  statusOptions?: { value: string; label: string }[];
   /**
    * Fetches what the edit form needs beyond the list row (e.g. a movie's formats). The form
    * opens with the row and is refilled when this resolves; saving waits for it.
@@ -248,7 +249,7 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
             </Button>
           )}
         </div>
-        {config.statusFilter && (
+        {config.statusOptions && (
           <Select
             value={status}
             onValueChange={(value) => {
@@ -261,9 +262,11 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="NOW_SHOWING">Now showing</SelectItem>
-              <SelectItem value="COMING_SOON">Coming soon</SelectItem>
-              <SelectItem value="ENDED">Ended</SelectItem>
+              {config.statusOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         )}

@@ -374,6 +374,24 @@ function BookingDetails({ booking }: { booking: BookingDetailRecord }) {
           </div>
         )}
       </section>
+      <section>
+        <h3 className="mb-2 text-sm font-semibold">Invoice</h3>
+        {booking.invoice ? (
+          <div className="space-y-0.5 text-sm">
+            <p className="font-medium">
+              {booking.invoice.tax_code
+                ? `${booking.invoice.company_name ?? "Company"} · Tax code ${booking.invoice.tax_code}`
+                : "Personal invoice"}
+            </p>
+            <p className="text-muted-foreground">{booking.invoice.billing_address}</p>
+            <p className="text-muted-foreground">{booking.invoice.billing_email}</p>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Not issued yet. Issue it from the ticket page once the booking is paid.
+          </p>
+        )}
+      </section>
       <section className="space-y-2 border-t border-border pt-4 text-sm">
         <Row label="Tickets" value={formatCurrency(Number(booking.ticket_total))} />
         <Row label="Combos" value={formatCurrency(Number(booking.combo_total))} />

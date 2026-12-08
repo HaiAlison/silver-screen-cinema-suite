@@ -12,6 +12,7 @@ import {
   User,
 } from "lucide-react";
 
+import { BookingInvoiceSection } from "@/components/booking/booking-invoice";
 import { BookingLayout } from "@/components/booking/booking-layout";
 import { AgeRatingBadge, MoviePoster } from "@/components/booking/movie-poster";
 import { QueryError } from "@/components/booking/query-state";
@@ -238,6 +239,8 @@ function BookingDetailView({ booking }: { booking: BookingDetailRecord }) {
               </ul>
             )}
           </section>
+
+          <BookingInvoiceSection booking={booking} />
         </aside>
       </div>
     </div>

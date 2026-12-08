@@ -228,6 +228,10 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
     emptyTitle: "No showtimes found",
     emptyDescription: "Add a screening to start building the cinema schedule.",
     service: showtimeService,
+    statusOptions: SHOWTIME_STATUSES.map((value) => ({
+      value,
+      label: value.charAt(0).toUpperCase() + value.slice(1),
+    })),
     columns: [
       { key: "movie_name", label: "Movie", sortable: true },
       { key: "cinema_name", label: "Cinema" },

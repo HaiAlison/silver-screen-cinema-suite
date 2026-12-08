@@ -16,8 +16,16 @@ class ShowtimeService extends BaseCrudService<Showtime, CreateShowtimeDTO, Updat
     super("showtimes");
   }
 
+  /**
+   * `GET /showtimes` runs `sp_search_showtimes`, which sorts by `sort_by` / `sort_dir`.
+   * The table sends `sortBy` / `sortOrder`, so they are renamed here.
+   */
   override async getAll(params?: FilterParams): Promise<PaginatedResponse<Showtime>> {
-    const page = await super.getAll(params);
+    const { sortBy, sortOrder, ...rest } = params ?? {};
+    const page = await super.getAll({
+      ...rest,
+      ...(sortBy ? { sort_by: sortBy, sort_dir: sortOrder === "desc" ? "DESC" : "ASC" } : {}),
+    });
     return { ...page, results: page.results.map(toShowtime) };
   }
 

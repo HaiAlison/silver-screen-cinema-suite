@@ -69,6 +69,30 @@ export interface BookingPayment {
   receipt_no: string | null;
 }
 
+/** Invoice details saved by a customer (INVOICE_RECEIVER, with its CORPORATE_CLIENT if any). */
+export interface InvoiceReceiver {
+  receiver_id: string;
+  billing_address: string;
+  billing_email: string;
+  /** Null for a personal invoice. */
+  tax_code: string | null;
+  company_name: string | null;
+  representative: string | null;
+}
+
+/**
+ * `POST /bookings/:id/invoice` body (runs `sp_issue_booking_invoice`): either `receiver_id`
+ * of saved details, or new details (`tax_code` + company fields for a company invoice).
+ */
+export interface IssueInvoiceDTO {
+  receiver_id?: string;
+  billing_address?: string;
+  billing_email?: string;
+  tax_code?: string;
+  company_name?: string;
+  representative?: string;
+}
+
 /** `GET /bookings/:id`: booking header plus its tickets, combos and payments. */
 export interface BookingDetailRecord extends Omit<Booking, "seat_count"> {
   show_end_time: string;
@@ -85,6 +109,8 @@ export interface BookingDetailRecord extends Omit<Booking, "seat_count"> {
   tickets: BookingTicket[];
   combos: BookingComboLine[];
   payments: BookingPayment[];
+  /** Who the invoice was issued to; null while no invoice has been issued. */
+  invoice: InvoiceReceiver | null;
 }
 
 export interface CreateBookingDTO {
