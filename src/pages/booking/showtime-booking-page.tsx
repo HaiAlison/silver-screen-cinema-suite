@@ -33,7 +33,14 @@ import {
   useReleaseHold,
   useShowtimeSeats,
 } from "@/hooks/booking-flow-queries";
-import { formatLongDate, formatTime, formatVnd, languageLabel } from "@/lib/booking-format";
+import {
+  describePromotionConditions,
+  formatLongDate,
+  formatTime,
+  formatVnd,
+  languageLabel,
+  paymentMethodLabel,
+} from "@/lib/booking-format";
 import { clearStoredHold, loadStoredHold, saveStoredHold } from "@/lib/hold-storage";
 import {
   HOLD_MINUTES,
@@ -616,6 +623,21 @@ function CheckoutStep({
   const [method, setMethod] = useState<PaymentMethod>("momo");
   const checkout = useCheckout(showtimeId);
   const [failure, setFailure] = useState<string | null>(null);
+  const promotions = useAvailablePromotions(hold.booking);
+  const appliedPromotion = promotions.data?.find((promo) => promo.is_applied) ?? null;
+  // A promotion limited to some payment methods (e.g. MOMO30K) is re-checked by the database
+  // when the payment is confirmed, so only offer the methods it accepts.
+  const allowedMethods = appliedPromotion?.conditions?.payment_methods ?? null;
+  const isAllowed = useCallback(
+    (value: PaymentMethod) => !allowedMethods || allowedMethods.includes(value),
+    [allowedMethods],
+  );
+
+  useEffect(() => {
+    if (isAllowed(method)) return;
+    const fallback = paymentMethods.find((item) => isAllowed(item.value));
+    if (fallback) setMethod(fallback.value);
+  }, [isAllowed, method]);
 
   const pay = async () => {
     setFailure(null);
@@ -646,15 +668,30 @@ function CheckoutStep({
       <div className="rounded-md border border-border p-5">
         <h2 className="font-semibold">Phương thức thanh toán</h2>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup">
-          {paymentMethods.map((item) => (
-            <ChoiceCard
-              key={item.value}
-              checked={method === item.value}
-              onSelect={() => setMethod(item.value)}
-              title={item.label}
-            />
-          ))}
+          {paymentMethods.map((item) => {
+            const allowed = isAllowed(item.value);
+            return (
+              <ChoiceCard
+                key={item.value}
+                checked={method === item.value}
+                onSelect={() => setMethod(item.value)}
+                title={item.label}
+                disabled={!allowed}
+                {...(!allowed && appliedPromotion
+                  ? {
+                      description: `Không áp dụng với mã ${appliedPromotion.code ?? appliedPromotion.name}`,
+                    }
+                  : {})}
+              />
+            );
+          })}
         </div>
+        {allowedMethods && appliedPromotion && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Mã {appliedPromotion.code ?? appliedPromotion.name} chỉ áp dụng khi thanh toán qua{" "}
+            {allowedMethods.map(paymentMethodLabel).join(", ")}. Gỡ mã để chọn phương thức khác.
+          </p>
+        )}
       </div>
 
       <p className="flex items-start gap-2 rounded-md border border-border p-4 text-sm text-muted-foreground">
@@ -678,7 +715,11 @@ function CheckoutStep({
         <Button variant="outline" disabled={checkout.isPending} onClick={onBack}>
           Quay lại
         </Button>
-        <Button className="flex-1" disabled={checkout.isPending} onClick={() => void pay()}>
+        <Button
+          className="flex-1"
+          disabled={checkout.isPending || !isAllowed(method)}
+          onClick={() => void pay()}
+        >
           {checkout.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
           {checkout.isPending ? "Đang thanh toán…" : failure ? "Thanh toán lại" : "Thanh toán"}
         </Button>
@@ -827,6 +868,11 @@ function PromotionPicker({
                     {promo.code && <span className="mr-1 font-mono">{promo.code} ·</span>}
                     {describePromotion(promo)}
                   </p>
+                  {promo.conditions && describePromotionConditions(promo.conditions).length > 0 && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Điều kiện: {describePromotionConditions(promo.conditions).join(" · ")}
+                    </p>
+                  )}
                   {promo.ineligible_reason ? (
                     <p className="mt-0.5 text-xs text-amber-400">{promo.ineligible_reason}</p>
                   ) : (
@@ -863,21 +909,26 @@ function ChoiceCard({
   onSelect,
   title,
   description,
+  disabled = false,
 }: {
   checked: boolean;
   onSelect: () => void;
   title: string;
   description?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={checked}
+      aria-disabled={disabled}
+      disabled={disabled}
       onClick={onSelect}
       className={cn(
         "rounded-md border px-4 py-3 text-left transition-colors",
         checked ? "border-primary bg-primary/10" : "border-border hover:border-foreground/40",
+        disabled && "cursor-not-allowed opacity-50 hover:border-border",
       )}
     >
       <span className="block text-sm font-semibold">{title}</span>
@@ -1051,6 +1102,7 @@ function OrderSummary({
           label="Phòng"
           value={`${showtime.room_name} · ${showtime.room_type.toUpperCase()}`}
         />
+        {showtime.format_name && <SummaryRow label="Định dạng" value={showtime.format_name} />}
         <SummaryRow label="Ngày" value={formatLongDate(showtime.start_time)} />
         <SummaryRow
           label="Suất"

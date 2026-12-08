@@ -6,6 +6,7 @@ import { Plus, Search, X } from "lucide-react";
 
 import { AsyncDataView } from "@/components/common/async-data-view";
 import { CrudDataTable, type DataColumn } from "@/components/common/crud-data-table";
+import { FormMultiSelect } from "@/components/common/form-multi-select";
 import { FormSelect } from "@/components/common/form-select";
 import { CinemaShell } from "@/components/layout/cinema-shell";
 import {
@@ -48,12 +49,20 @@ type Entity = { id: string };
 export interface EntityField<T extends Entity> {
   key: keyof T & string;
   label: string;
-  kind?: "text" | "number" | "date" | "datetime" | "textarea" | "select";
+  /** `multiselect` keeps the chosen values as one comma-separated string. */
+  kind?: "text" | "number" | "date" | "datetime" | "textarea" | "select" | "multiselect";
   required?: boolean;
-  /** Inline choices of a `select` field. */
+  /** Inline choices of a `select` / `multiselect` field. */
   options?: StaticOptions;
-  /** API lookup feeding a `select` field. */
-  source?: OptionSource;
+  /**
+   * API lookup feeding a `select` / `multiselect` field. A function receives the current form
+   * values, for choices that depend on another field (undefined = nothing to choose yet).
+   */
+  source?: OptionSource | ((values: FormValues) => OptionSource | undefined);
+  /** Clears this field when the named field changes (its choices depended on it). */
+  dependsOn?: keyof T & string;
+  /** Only shown and validated when creating a record. */
+  createOnly?: boolean;
   placeholder?: string;
 }
 
@@ -121,11 +130,15 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
   );
   const query = useEntityList(config.resource, config.service, queryParams);
   const mutations = useEntityMutations(config.resource, config.service);
+  const visibleFields = useMemo(
+    () => config.fields.filter((field) => !(editing && field.createOnly)),
+    [config.fields, editing],
+  );
   const schema = useMemo(
     () =>
       z.object(
         Object.fromEntries(
-          config.fields.map((field) => [
+          visibleFields.map((field) => [
             field.key,
             field.required
               ? z.string().trim().min(1, `${field.label} is required`)
@@ -133,7 +146,7 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
           ]),
         ) as z.ZodRawShape,
       ),
-    [config.fields],
+    [visibleFields],
   );
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: {} });
 
@@ -312,8 +325,16 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
             <DialogDescription>Enter the record details below.</DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="space-y-4">
-            {config.fields.map((field) => {
+            {visibleFields.map((field) => {
               const error = form.formState.errors[field.key];
+              const source =
+                typeof field.source === "function" ? field.source(form.watch()) : field.source;
+              const setFieldValue = (value: string) => {
+                form.setValue(field.key as string, value, { shouldValidate: true });
+                for (const dependent of config.fields) {
+                  if (dependent.dependsOn === field.key) form.setValue(dependent.key as string, "");
+                }
+              };
               return (
                 <div key={field.key} className="space-y-2">
                   <Label htmlFor={`${config.resource}-${field.key}`}>
@@ -331,13 +352,20 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
                     <FormSelect
                       id={`${config.resource}-${field.key}`}
                       value={form.watch(field.key) ?? ""}
-                      onChange={(value) =>
-                        form.setValue(field.key, value, { shouldValidate: true })
-                      }
+                      onChange={setFieldValue}
                       options={field.options}
-                      source={field.source}
+                      source={source}
                       clearable={!field.required}
                       placeholder={field.placeholder ?? `Select ${field.label.toLowerCase()}`}
+                    />
+                  ) : field.kind === "multiselect" ? (
+                    <FormMultiSelect
+                      id={`${config.resource}-${field.key}`}
+                      value={form.watch(field.key) ?? ""}
+                      onChange={setFieldValue}
+                      options={field.options}
+                      source={source}
+                      {...(field.placeholder ? { emptyText: field.placeholder } : {})}
                     />
                   ) : (
                     <Input

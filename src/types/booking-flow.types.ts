@@ -56,6 +56,7 @@ export interface ShowtimeSeatInfo {
   duration_minutes: number;
   room_name: string;
   room_type: string;
+  format_name: string | null;
   cinema_id: string;
   cinema_name: string;
 }
@@ -177,6 +178,24 @@ export interface PrepareCheckoutResult {
 
 export type PromotionDiscountType = "percentage" | "fixed_amount" | "free_combo" | (string & {});
 
+/**
+ * `promotion_condition` row (null fields = no restriction). Checked by the database in
+ * fn_promotion_condition_violation; payment methods are enforced when the payment is confirmed.
+ */
+export interface PromotionConditions {
+  min_tier: "standard" | "vip" | "vvip" | null;
+  new_customer_only: boolean;
+  first_booking_of_day: boolean;
+  min_tickets: number | null;
+  /** ISO weekdays of the showtime: 1 = Monday … 7 = Sunday. */
+  showtime_weekdays: number[] | null;
+  /** `HH:MM`; a window with from > to runs past midnight. */
+  showtime_from: string | null;
+  showtime_to: string | null;
+  room_types: string[] | null;
+  payment_methods: string[] | null;
+}
+
 /** `GET /promotions/available?booking_id=` item. */
 export interface AvailablePromotion {
   id: string;
@@ -194,6 +213,9 @@ export interface AvailablePromotion {
   fixed_discount: string | null;
   free_quantity: number | null;
   free_combos: Array<{ id: string; name: string; unit_price: string }>;
+  conditions: PromotionConditions | null;
+  /** Why this booking does not meet `conditions`; null when it does (payment method excluded). */
+  condition_reason: string | null;
   user_uses: number | null;
   /** fn_calc_promotion_max_discount for this booking's current totals. */
   estimated_discount: string | null;

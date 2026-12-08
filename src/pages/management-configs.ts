@@ -1,11 +1,18 @@
 import type { EntityPageConfig } from "@/pages/entity-management-page";
 import { comboService } from "@/services/combo.service";
-import { lookupSources } from "@/services/lookup.service";
+import { lookupSources, movieFormatSource } from "@/services/lookup.service";
 import { movieService } from "@/services/movie.service";
 import { roomService } from "@/services/room.service";
 import { showtimeService } from "@/services/showtime.service";
 import type { Combo, CreateComboDTO, UpdateComboDTO } from "@/types/combo.types";
-import type { Movie, CreateMovieDTO, UpdateMovieDTO } from "@/types/movie.types";
+import {
+  MOVIE_STATUSES,
+  MOVIE_STATUS_LABELS,
+  type CreateMovieDTO,
+  type Movie,
+  type MovieStatus,
+  type UpdateMovieDTO,
+} from "@/types/movie.types";
 import type { Room, CreateRoomDTO, UpdateRoomDTO } from "@/types/room.types";
 import type { Showtime, CreateShowtimeDTO, UpdateShowtimeDTO } from "@/types/showtime.types";
 
@@ -43,6 +50,13 @@ function toIsoDateTime(value: string | undefined): string {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
 }
 
+/** `YYYY-MM-DD` part of an API date, or a dash when missing. */
+function toDateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().split("T")[0] ?? "—";
+  if (typeof value === "string" && value) return value.split("T")[0] ?? value;
+  return "—";
+}
+
 function parseList(value: string | undefined): string[] {
   if (!value) return [];
   return value
@@ -72,66 +86,90 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
       key: "release_date",
       label: "Release date",
       sortable: true,
-      format: (value) =>
-        value instanceof Date
-          ? (value.toISOString().split("T")[0] ?? "")
-          : typeof value === "string"
-            ? (value.split("T")[0] ?? "")
-            : "—",
+      format: (value) => toDateOnly(value),
     },
-    { key: "type", label: "Type" },
-    { key: "rated", label: "Rated" },
+    { key: "end_date", label: "End date", format: (value) => toDateOnly(value) },
+    { key: "age_rating", label: "Rated" },
     {
-      key: "is_active",
-      label: "Active",
-      format: (value) => (value ? "Active" : "Inactive"),
+      key: "status",
+      label: "Status",
+      sortable: true,
+      format: (value) => MOVIE_STATUS_LABELS[value as MovieStatus] ?? String(value ?? "—"),
+    },
+    {
+      key: "is_now_showing",
+      label: "On screen",
+      format: (value) => (value ? "Yes" : "No"),
     },
   ],
   fields: [
     { key: "title", label: "Title", required: true },
-    { key: "type", label: "Type", required: true, placeholder: "e.g. Feature Film" },
-    { key: "rated", label: "Age rating", kind: "select", required: true, options: AGE_RATINGS },
+    {
+      key: "age_rating",
+      label: "Age rating",
+      kind: "select",
+      required: true,
+      options: AGE_RATINGS,
+    },
     { key: "duration_minutes", label: "Runtime (minutes)", kind: "number", required: true },
     { key: "release_date", label: "Release date", kind: "date", required: true },
+    { key: "end_date", label: "End date", kind: "date" },
     {
-      key: "is_active",
+      key: "status",
       label: "Status",
       kind: "select",
       required: true,
-      options: ["ACTIVE", "INACTIVE"],
+      options: MOVIE_STATUSES.map((value) => ({ value, label: MOVIE_STATUS_LABELS[value] })),
     },
-    { key: "genres", label: "Genres", placeholder: "e.g. Action, Sci-Fi" },
-    { key: "languages", label: "Languages", placeholder: "e.g. English, Vietnamese" },
-    { key: "directors", label: "Directors", placeholder: "e.g. Christopher Nolan" },
-    { key: "actors", label: "Actors", placeholder: "e.g. Leonardo DiCaprio" },
-    { key: "countries", label: "Countries", placeholder: "e.g. United States" },
-    { key: "format_ids", label: "Format IDs", placeholder: "e.g. 2D, IMAX" },
+    { key: "original_language", label: "Original language", placeholder: "e.g. vi, en, ko" },
+    { key: "director", label: "Director", placeholder: "e.g. Denis Villeneuve" },
+    {
+      key: "format_ids",
+      label: "Screening formats",
+      kind: "multiselect",
+      required: true,
+      createOnly: true,
+      source: lookupSources.formats,
+      placeholder: "No active formats in the format table",
+    },
+    {
+      key: "genres",
+      label: "Genres",
+      createOnly: true,
+      placeholder: "e.g. Hành động, Khoa học viễn tưởng",
+    },
+    {
+      key: "actors",
+      label: "Actors",
+      createOnly: true,
+      placeholder: "e.g. Timothee Chalamet, Zendaya",
+    },
     { key: "poster_url", label: "Poster URL" },
     { key: "trailer_url", label: "Trailer URL" },
-    { key: "description", label: "Synopsis", kind: "textarea" },
+    { key: "description", label: "Synopsis", kind: "textarea", required: true },
   ],
   parsePayload: (values) => {
-    const payload: CreateMovieDTO = {
-      title: values["title"] ?? "",
-      description: values["description"] ?? "",
-      type: values["type"] ?? "",
-      rated: values["rated"] ?? "",
-      is_active: values["is_active"] !== "INACTIVE" && values["is_active"] !== "false",
-      languages: parseList(values["languages"]),
-      duration_minutes: Number(values["duration_minutes"] ?? 0),
-      release_date: values["release_date"] ? new Date(values["release_date"]) : new Date(),
-      countries: parseList(values["countries"]),
-      genres: parseList(values["genres"]),
-      directors: parseList(values["directors"]),
-      actors: parseList(values["actors"]),
-      trailer_url: values["trailer_url"] ?? "",
-      poster_url: values["poster_url"] ?? "",
-      format_ids: parseList(values["format_ids"]),
+    const optional = (key: string) => values[key]?.trim() || undefined;
+    const list = (key: string) => {
+      const items = parseList(values[key]);
+      return items.length ? items : undefined;
     };
-    if (values["display_order"]) {
-      payload.display_order = Number(values["display_order"]);
-    }
-    return payload;
+    return {
+      title: values["title"]?.trim() ?? "",
+      description: values["description"]?.trim() ?? "",
+      duration_minutes: Number(values["duration_minutes"] ?? 0),
+      age_rating: values["age_rating"] ?? "",
+      release_date: values["release_date"] ?? "",
+      end_date: optional("end_date"),
+      status: (values["status"] || "coming_soon") as MovieStatus,
+      original_language: optional("original_language"),
+      director: optional("director"),
+      poster_url: optional("poster_url"),
+      trailer_url: optional("trailer_url"),
+      genres: list("genres"),
+      actors: list("actors"),
+      format_ids: list("format_ids"),
+    };
   },
 };
 
@@ -188,6 +226,7 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
       { key: "movie_name", label: "Movie", sortable: true },
       { key: "cinema_name", label: "Cinema" },
       { key: "room_name", label: "Room" },
+      { key: "format_name", label: "Format", format: (value) => String(value ?? "—") },
       {
         key: "start_time",
         label: "Starts",
@@ -226,6 +265,14 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
         source: lookupSources.movies,
       },
       {
+        key: "format_id",
+        label: "Format",
+        kind: "select",
+        dependsOn: "movie_id",
+        source: (values) => movieFormatSource(values["movie_id"]),
+        placeholder: "Cheapest format the movie supports",
+      },
+      {
         key: "room_id",
         label: "Room",
         kind: "select",
@@ -260,6 +307,7 @@ export const showtimePageConfig: EntityPageConfig<Showtime, CreateShowtimeDTO, U
       subtitle_type: values["subtitle_type"] ? values["subtitle_type"] : null,
       base_price: Number(values["base_price"]),
       status: values["status"] || "open",
+      ...(values["format_id"] ? { format_id: values["format_id"] } : {}),
     }),
   };
 

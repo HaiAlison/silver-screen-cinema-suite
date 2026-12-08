@@ -17,6 +17,9 @@ export interface ShowtimeApiRecord {
   base_price: string;
   available_seats: number;
   is_active: boolean;
+  /** Screening format; must be one the movie supports (movie_format). */
+  format_id: string | null;
+  format_name: string | null;
 }
 
 /** Showtime used by the UI: API record plus an `id` alias of `showtime_id`. */
@@ -34,6 +37,8 @@ export interface CreateShowtimeDTO {
   base_price: number;
   status?: ShowtimeStatus;
   is_active?: boolean;
+  /** Omitted: the database picks the movie's cheapest format (create) or keeps the current one (update). */
+  format_id?: string;
 }
 
 export type UpdateShowtimeDTO = Partial<CreateShowtimeDTO>;

@@ -1,3 +1,5 @@
+import type { PromotionConditions } from "@/types/booking-flow.types";
+
 const vndFormatter = new Intl.NumberFormat("vi-VN", {
   style: "currency",
   currency: "VND",
@@ -112,4 +114,44 @@ export function formatDateTimeVi(value: string | null | undefined): string {
     month: "2-digit",
     year: "numeric",
   }).format(date);
+}
+
+const weekdayNames: Record<number, string> = {
+  1: "Thứ 2",
+  2: "Thứ 3",
+  3: "Thứ 4",
+  4: "Thứ 5",
+  5: "Thứ 6",
+  6: "Thứ 7",
+  7: "Chủ nhật",
+};
+
+/** Short Vietnamese descriptions of a promotion's `promotion_condition`, one per rule. */
+export function describePromotionConditions(conditions: PromotionConditions | null): string[] {
+  if (!conditions) return [];
+  const parts: string[] = [];
+  if (conditions.min_tier) {
+    parts.push(
+      conditions.min_tier === "standard"
+        ? "Cần thẻ thành viên"
+        : `Hội viên ${conditions.min_tier.toUpperCase()} trở lên`,
+    );
+  }
+  if (conditions.new_customer_only) parts.push("Khách hàng mới");
+  if (conditions.first_booking_of_day) parts.push("Đơn đầu tiên trong ngày");
+  if (conditions.min_tickets) parts.push(`Từ ${conditions.min_tickets} vé`);
+  if (conditions.showtime_weekdays?.length) {
+    const days = [...conditions.showtime_weekdays].sort((a, b) => a - b);
+    parts.push(`Suất chiếu ${days.map((day) => weekdayNames[day] ?? day).join(", ")}`);
+  }
+  if (conditions.showtime_from && conditions.showtime_to) {
+    parts.push(`Suất bắt đầu ${conditions.showtime_from}–${conditions.showtime_to}`);
+  }
+  if (conditions.room_types?.length) {
+    parts.push(`Phòng ${conditions.room_types.map((type) => type.toUpperCase()).join(", ")}`);
+  }
+  if (conditions.payment_methods?.length) {
+    parts.push(`Thanh toán qua ${conditions.payment_methods.map(paymentMethodLabel).join(", ")}`);
+  }
+  return parts;
 }
