@@ -69,10 +69,12 @@ export interface CreateMovieDTO {
   format_ids?: string[] | undefined;
 }
 
-/** Body of `PATCH /movies/procedure/:id` (`sp_update_movie`); genres, actors and formats are not updatable there. */
+/**
+ * Body of `PATCH /movies/procedure/:id` (`sp_update_movie`). Genres and actors are not updatable
+ * there; `format_ids` replaces the movie's formats (omit it to keep them).
+ */
 export type UpdateMovieDTO = {
-  [K in keyof Omit<CreateMovieDTO, "genres" | "actors" | "format_ids">]?:
-    CreateMovieDTO[K] | undefined;
+  [K in keyof Omit<CreateMovieDTO, "genres" | "actors">]?: CreateMovieDTO[K] | undefined;
 } & {
   clear_end_date?: boolean | undefined;
 };

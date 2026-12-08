@@ -28,6 +28,8 @@ export const cinemaQueryKeys = {
   entities: (resource: string) => [...cinemaQueryKeys.all, resource] as const,
   entityList: (resource: string, params: FilterParams) =>
     [...cinemaQueryKeys.entities(resource), params] as const,
+  entityDetail: (resource: string, id: string) =>
+    [...cinemaQueryKeys.entities(resource), "detail", id] as const,
   /** Nested under the resource key, so a create/update/delete there refreshes the dropdown too. */
   lookup: (resource: string) => [...cinemaQueryKeys.entities(resource), "lookup"] as const,
 };
@@ -73,6 +75,18 @@ export function useEntityList<TEntity extends { id: string }>(
   return useQuery({
     queryKey: cinemaQueryKeys.entityList(resource, params),
     queryFn: () => service.getAll(params),
+  });
+}
+
+/** One record (`GET /<resource>/:id`); refreshed by the resource's create/update/delete. */
+export function useEntityDetail<TEntity extends { id: string }>(
+  resource: string,
+  service: Pick<BaseCrudService<TEntity, unknown, unknown>, "getById">,
+  id: string,
+) {
+  return useQuery({
+    queryKey: cinemaQueryKeys.entityDetail(resource, id),
+    queryFn: () => service.getById(id),
   });
 }
 

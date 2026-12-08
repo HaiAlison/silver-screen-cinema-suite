@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Search, TicketCheck, X } from "lucide-react";
 
@@ -33,8 +33,18 @@ export function BookingsPage() {
   const [cinemaId, setCinemaId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+
+  // Debounce the search box so every keystroke does not hit the API.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const params = useMemo<FilterParams>(
     () => ({
       offset: page,
@@ -57,6 +67,7 @@ export function BookingsPage() {
     setCinemaId("");
     setDateFrom("");
     setDateTo("");
+    setSearchInput("");
     setSearch("");
     setPage(1);
   };
@@ -73,11 +84,8 @@ export function BookingsPage() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
             placeholder="Booking code or customer"
             aria-label="Search bookings"
           />

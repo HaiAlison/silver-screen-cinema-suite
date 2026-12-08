@@ -31,6 +31,8 @@ interface CrudDataTableProps<T extends { id: string }> {
   onSort: (key: string) => void;
   onEdit: (record: T) => void;
   onDelete: (record: T) => void;
+  /** Adds a "View details" action when given. */
+  onView?: ((record: T) => void) | undefined;
 }
 
 export function CrudDataTable<T extends { id: string }>({
@@ -41,6 +43,7 @@ export function CrudDataTable<T extends { id: string }>({
   onSort,
   onEdit,
   onDelete,
+  onView,
 }: CrudDataTableProps<T>) {
   return (
     <div className="overflow-x-auto">
@@ -104,6 +107,11 @@ export function CrudDataTable<T extends { id: string }>({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    {onView && (
+                      <DropdownMenuItem onSelect={() => onView(record)}>
+                        View details
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => onEdit(record)}>Edit</DropdownMenuItem>
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"

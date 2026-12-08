@@ -40,10 +40,11 @@ export function FormMultiSelect({
   if (items.length === 0) return <p className="text-sm text-muted-foreground">{emptyText}</p>;
 
   const toggle = (optionValue: string, checked: boolean) => {
-    const next = items
-      .map((item) => item.value)
-      .filter((item) => (item === optionValue ? checked : selected.has(item)));
-    onChange(next.join(","));
+    const listed = items.map((item) => item.value);
+    const next = listed.filter((item) => (item === optionValue ? checked : selected.has(item)));
+    // Keep chosen values that are not offered (e.g. a format that has since been deactivated).
+    const unlisted = [...selected].filter((item) => !listed.includes(item));
+    onChange([...next, ...unlisted].join(","));
   };
 
   return (

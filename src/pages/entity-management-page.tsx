@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Plus, Search, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { AsyncDataView } from "@/components/common/async-data-view";
 import { CrudDataTable, type DataColumn } from "@/components/common/crud-data-table";
@@ -76,6 +77,7 @@ function toFormValue(kind: EntityField<Entity>["kind"], value: unknown): string 
     return kind === "date" ? local.slice(0, 10) : local.slice(0, 16);
   }
   if (typeof value === "boolean" && kind === "select") return value ? "ACTIVE" : "INACTIVE";
+  if (Array.isArray(value)) return value.map(String).join(",");
   return typeof value === "string" ? value : String(value);
 }
 
@@ -92,6 +94,13 @@ export interface EntityPageConfig<T extends Entity, TCreate, TUpdate> {
   service: BaseCrudService<T, TCreate, TUpdate>;
   parsePayload: (values: FormValues) => TCreate;
   statusFilter?: boolean;
+  /**
+   * Fetches what the edit form needs beyond the list row (e.g. a movie's formats). The form
+   * opens with the row and is refilled when this resolves; saving waits for it.
+   */
+  loadEditRecord?: (record: T) => Promise<T>;
+  /** Body of the "View details" dialog; the action is offered only when set. */
+  DetailView?: ComponentType<{ record: T }>;
 }
 
 export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
@@ -109,6 +118,9 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<T | null>(null);
   const [deleting, setDeleting] = useState<T | null>(null);
+  const [viewing, setViewing] = useState<T | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const editRequest = useRef(0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -151,22 +163,43 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: {} });
 
   const openCreate = () => {
+    editRequest.current += 1;
+    setEditLoading(false);
     setEditing(null);
     form.reset(Object.fromEntries(config.fields.map((field) => [field.key, ""])));
     setDialogOpen(true);
   };
 
-  const openEdit = (record: T) => {
-    setEditing(record);
+  const fillForm = (record: T) =>
     form.reset(
       Object.fromEntries(
         config.fields.map((field) => [field.key, toFormValue(field.kind, record[field.key])]),
       ),
     );
+
+  const openEdit = (record: T) => {
+    setEditing(record);
+    fillForm(record);
     setDialogOpen(true);
+    const load = config.loadEditRecord;
+    if (!load) return;
+    const request = ++editRequest.current;
+    setEditLoading(true);
+    load(record)
+      .then((full) => {
+        if (request === editRequest.current) fillForm(full);
+      })
+      .catch((error: unknown) => {
+        if (request === editRequest.current)
+          toast.error(error instanceof Error ? error.message : "Could not load the record");
+      })
+      .finally(() => {
+        if (request === editRequest.current) setEditLoading(false);
+      });
   };
 
   const save = form.handleSubmit((values) => {
+    if (editLoading) return;
     const payload = config.parsePayload(values);
     if (editing) {
       mutations.update.mutate(
@@ -261,6 +294,7 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
               }}
               onEdit={openEdit}
               onDelete={setDeleting}
+              onView={config.DetailView ? setViewing : undefined}
             />
           </div>
         )}
@@ -386,18 +420,53 @@ export function EntityManagementPage<T extends Entity, TCreate, TUpdate>({
               </Button>
               <Button
                 type="submit"
-                disabled={mutations.create.isPending || mutations.update.isPending}
+                disabled={editLoading || mutations.create.isPending || mutations.update.isPending}
               >
-                {mutations.create.isPending || mutations.update.isPending
-                  ? "Saving…"
-                  : editing
-                    ? "Save changes"
-                    : "Create record"}
+                {editLoading
+                  ? "Loading…"
+                  : mutations.create.isPending || mutations.update.isPending
+                    ? "Saving…"
+                    : editing
+                      ? "Save changes"
+                      : "Create record"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      {config.DetailView && (
+        <Dialog
+          open={Boolean(viewing)}
+          onOpenChange={(open) => {
+            if (!open) setViewing(null);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>
+                {viewing ? String(viewing[columns[0]?.key ?? "id"] ?? "Details") : "Details"}
+              </DialogTitle>
+              <DialogDescription>Full record details</DialogDescription>
+            </DialogHeader>
+            {viewing && <config.DetailView record={viewing} />}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setViewing(null)}>
+                Close
+              </Button>
+              <Button
+                onClick={() => {
+                  const record = viewing;
+                  setViewing(null);
+                  if (record) openEdit(record);
+                }}
+              >
+                Edit
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <AlertDialog
         open={Boolean(deleting)}

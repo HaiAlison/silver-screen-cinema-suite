@@ -1,5 +1,6 @@
 import type { EntityPageConfig } from "@/pages/entity-management-page";
 import { comboService } from "@/services/combo.service";
+import { MovieDetailView } from "@/components/movies/movie-detail-view";
 import { lookupSources, movieFormatSource } from "@/services/lookup.service";
 import { movieService } from "@/services/movie.service";
 import { roomService } from "@/services/room.service";
@@ -74,6 +75,12 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
   emptyTitle: "No movies found",
   emptyDescription: "Try adjusting your search or add a movie to the catalogue.",
   service: movieService,
+  DetailView: MovieDetailView,
+  // The list rows carry no formats; the edit form needs them pre-ticked.
+  loadEditRecord: async (record) => {
+    const movie = await movieService.getById(record.id);
+    return { ...record, ...movie, format_ids: (movie.formats ?? []).map((format) => format.id) };
+  },
   columns: [
     { key: "title", label: "Title", sortable: true },
     {
@@ -128,7 +135,6 @@ export const moviePageConfig: EntityPageConfig<Movie, CreateMovieDTO, UpdateMovi
       label: "Screening formats",
       kind: "multiselect",
       required: true,
-      createOnly: true,
       source: lookupSources.formats,
       placeholder: "No active formats in the format table",
     },
